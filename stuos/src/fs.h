@@ -51,9 +51,9 @@ struct VNode {
 };
 
 /// mounts filesystem_root on top of mount_against
-void vfs_add_mount(char *mount_against, struct VNode filesystem_root);
+void vfs_add_mount(const char *mount_against, struct VNode filesystem_root);
 
 //gets the VNode at `path`
-struct VNode c_vfs_get(const char* cwd_path, const char* path, int open_flags);
+struct VNode vfs_get(const char* cwd_path, const char* path, int open_flags);
 
 #endif

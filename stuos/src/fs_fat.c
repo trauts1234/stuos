@@ -393,17 +393,17 @@ static void write_parent_dirent(struct Fat16Volume *vol, uint64_t inode_num, con
 }
 
 static struct stat stat_file(struct VNodeData inode_num);
-static uint64_t read_file(struct VNodeData inode_num, uint64_t offset, uint8_t* output_buf, uint64_t num_bytes);
-static uint64_t write_file(struct VNodeData inode_num, uint64_t offset, const uint8_t *input_buf, uint64_t num_bytes);
+static size_t read_file(struct VNodeData inode_num, size_t offset, void* output_buf, size_t num_bytes);
+static size_t write_file(struct VNodeData inode_num, size_t offset, const void* input_buf, size_t num_bytes);
 static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type, const char *name);
-static void ftruncate(struct VNodeData inode_num, uint64_t len);
+static void ftruncate(struct VNodeData inode_num, size_t len);
 
 struct DirentAndVnode {
     struct dirent directory_entry;
     struct VNode vnode;
 };
 
-static uint64_t read_dirents(struct VNodeData inode_num, uint64_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, uint64_t dirent_count) {
+static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
     uint64_t entries_read = 0;
     uint64_t entries_written = 0;
@@ -555,7 +555,7 @@ static struct stat stat_file(struct VNodeData inode_num) {
     };
 }
 
-static uint64_t read_file(struct VNodeData inode_num, uint64_t offset, uint8_t* output_buf, uint64_t num_bytes) {
+static size_t read_file(struct VNodeData inode_num, size_t offset, void* output_buf, size_t num_bytes) {
     
     if(S_ISDIR(stat_file(inode_num).st_mode)) {
         if(offset % sizeof(struct dirent)) HCF
@@ -577,7 +577,7 @@ static uint64_t read_file(struct VNodeData inode_num, uint64_t offset, uint8_t* 
     return num_bytes;
 }
 
-static uint64_t write_file(struct VNodeData inode_num, uint64_t offset, const uint8_t *input_buf, uint64_t num_bytes) {
+static size_t write_file(struct VNodeData inode_num, size_t offset, const void*input_buf, size_t num_bytes) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
 
     if(S_ISDIR(stat_file(inode_num).st_mode)) {
@@ -712,7 +712,7 @@ static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type
     return 0;
 }
 
-static void ftruncate(struct VNodeData inode_num, uint64_t len) {
+static void ftruncate(struct VNodeData inode_num, size_t len) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
 
     if(S_ISDIR(stat_file(inode_num).st_mode)) {
@@ -793,5 +793,5 @@ void mount_fat16(struct VNode block_device, const char* mount_name) {
         .create_inode = create_inode
     };
 
-    vfs_add_mount(vfs_get("/", mount_name, O_DIRECTORY), mount_vnode);
+    vfs_add_mount(mount_name, mount_vnode);
 }

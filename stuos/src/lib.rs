@@ -2,7 +2,6 @@
 
 extern crate alloc;
 
-pub mod print;
 mod scheduling;
 mod pipes_and_files;
 pub mod rs_uapi;

@@ -1,6 +1,6 @@
 use core::{ffi::c_void, ptr::null_mut};
-use alloc::{ffi::CString, rc::Rc};
-use crate::{memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, do_nothing_close, invalid_lseek, invalid_read, invalid_write, stdin_read, stdout_write}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
+use alloc::rc::Rc;
+use crate::{kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, do_nothing_close, invalid_lseek, invalid_read, invalid_write, stdin_read, stdout_write}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
 
 impl Default for rlimit {
     fn default() -> Self {
@@ -181,7 +181,8 @@ pub struct Process {
 
     //TODO signals
 
-    pub cwd: CString,
+    //must be absolute and resolved
+    pub cwd: Path,
 
     pub memory_limit: LimitData,
 }
@@ -207,7 +208,7 @@ impl Process {
             heap_start: program.heap_start,
             file_descriptors: default_fd(),
             page_table_root: program.page_table_root,
-            cwd: CString::new("/").unwrap(),
+            cwd: Path::root(),
             memory_limit: Default::default(),
             threads: Thread::new(program.initial_state),
             identity: ProcessIdentity {pgrp: 1, ppid: 0},

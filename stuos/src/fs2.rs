@@ -6,11 +6,9 @@ use hashbrown::HashMap;
 use spin::Mutex;
 use thiserror::Error;
 
-use crate::{kern_std::path::{AbsolutePath, PathWithCwdErr}, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
+use crate::{kern_std::{path::{Path, PathErr}}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
 
-unsafe extern "C" {
-    fn vfs_get_root() -> VNode;
-}
+const DEBUG_VFS: bool = true;
 
 #[doc = " Represents an abstract node in the filesystem, which can be a file or directory"]
 #[repr(C)]
@@ -120,21 +118,18 @@ pub struct VNodeData {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vfs_add_mount(mount_against: *const i8, filesystem_root: VNode) {
-    let mount_against = unsafe {CStr::from_ptr(mount_against)}.to_str().unwrap();
-    let mount_against = AbsolutePath::make_cwd(mount_against).unwrap();
-    rs_vfs_add_mount(mount_against, filesystem_root);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn c_vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32) -> VNode {
-    let cwd_path = AbsolutePath::make_cwd(unsafe {CStr::from_ptr(cwd_path)}.to_str().unwrap()).unwrap();
+pub extern "C" fn vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32) -> VNode {
+    let cwd_path = Path::new(
+        unsafe {CStr::from_ptr(cwd_path)}.to_str().unwrap()
+    ).unwrap();
     let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
     rs_vfs_get(cwd_path, path, open_flags.into()).unwrap()
 }
 
 #[derive(Error, Debug)]
 enum VfsGetError {
+    #[error(transparent)]
+    PathError(#[from] PathErr),
     #[error(transparent)]
     PathWithCwdErr(#[from] PathWithCwdErr),
     #[error("ENOTDIR")]
@@ -143,55 +138,88 @@ enum VfsGetError {
     ENoEnt,
 }
 
+#[derive(Debug)]
 struct OpenOptions {
     o_creat: bool,
-    o_append: bool,
     o_directory: bool,
     o_trunc: bool,
-
 }
 impl From<i32> for OpenOptions {
     fn from(value: i32) -> Self {
-        assert!(value & !(O_CREAT | O_APPEND | O_DIRECTORY | O_TRUNC | O_NONBLOCK) == 0);//must only be flags I recognise
+        assert!(value & !(O_CREAT | O_DIRECTORY | O_TRUNC | O_NONBLOCK) == 0);//must only be flags I recognise
         Self {
             o_creat: (value & O_CREAT) != 0,
-            o_append: (value & O_APPEND) != 0,
             o_directory: (value & O_DIRECTORY) != 0,
             o_trunc: (value & O_TRUNC) != 0,
             //ignore O_NONBLOCK
         }
     }
 }
-fn rs_vfs_get(cwd: AbsolutePath, path: &str, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
+fn rs_vfs_get(cwd: ResolvedPath, path: &str, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
+    if DEBUG_VFS {println!("searching for {} with cwd {} - open flags {:?}", path, cwd, open_flags);}
     //resolve .. and .
-    let full_path = AbsolutePath::with_cwd(&cwd, path)?;
+    let unresolved = Path::new(path)?;
+    let full_path = ResolvedPath::with_cwd(&cwd, &unresolved)?;
+    if DEBUG_VFS {println!("resolved {}", full_path)}
     //find the mount point and strip its prefix
-    let (full_path, mut curr) = rs_vfs_resolve_mount(&full_path).expect("not even / is mounted!");
-    //loop path segments
-    let mut segments = full_path.into_iter().peekable();
-    while let Some(segment) = segments.next() {
-        let is_last = segments.peek().is_none();
-        match directory_lookup(&curr, segment) {
-            Ok(vnode) => {
-                curr = vnode;
-            },
-            Err(()) => {
-                if is_last && open_flags.o_creat {
-                    let mode = if open_flags.o_directory {S_IFDIR} else {S_IFREG};
-                    let return_value = unsafe { curr.create_inode.unwrap()(curr.id, mode.try_into().unwrap(), segment.as_ptr() as *const i8) };
-                    assert!(return_value == 0);//TODO error handling
-                    todo!("find the newly created file and return it")
-                } else {
-                    return Err(VfsGetError::ENoEnt)
-                }
+    let (mount_path, mount_root) = rs_vfs_resolve_mount(&full_path).expect("not even / is mounted!");
+    let under_mount_path = full_path.remove_prefix(&mount_path).unwrap();
+    if DEBUG_VFS {println!("resolved mounts, now searching for {} under {:?}", under_mount_path, mount_root.id);}
+
+    let resolved = match walk_path(mount_root, &under_mount_path) {
+        //success
+        Ok(vnode) => vnode,
+        //something within the path failed
+        Err(PathWalkErr::MidPathFailed) => return Err(VfsGetError::ENoEnt),
+        Err(PathWalkErr::LastSegmentFailed { parent, last_segment }) => {
+            if open_flags.o_creat {
+                let mode = if open_flags.o_directory {S_IFDIR} else {S_IFREG};
+                let return_value = unsafe { parent.create_inode.unwrap()(parent.id, mode.try_into().unwrap(), last_segment.as_ptr() as *const i8) };
+                assert!(return_value == 0);//TODO error handling
+                directory_lookup(&parent, last_segment).unwrap()//ditto
+            } else {
+                //last part of the file failed
+                return Err(VfsGetError::ENoEnt)
             }
         }
-    }
+    };
 
-    let stat_data = unsafe { curr.stat_file.unwrap()(curr.id) };
+    let stat_data = unsafe { resolved.stat_file.unwrap()(resolved.id) };
     if (stat_data.st_mode & S_IFDIR as u32 != 0) != open_flags.o_directory {
         return Err(VfsGetError::ENotDir)
     }
+    if open_flags.o_trunc {
+        assert!(stat_data.st_mode & S_IFREG as u32 != 0);//tried to open_clear a non-file
+        unsafe {resolved.ftruncate.unwrap()(resolved.id, 0)};
+    }
 
+    Ok(resolved)
+}
+#[derive(Debug, Error)]
+enum PathWalkErr<'a> {
+    #[error("Segment from within the path failed")]
+    MidPathFailed,
+    #[error("Last segment {last_segment} failed with parent {parent:?}")]
+    LastSegmentFailed {
+        parent: VNode,
+        last_segment: &'a str
+    }
+}
+fn walk_path(mount_root: VNode, path: &ResolvedPath) -> Result<VNode, PathWalkErr<'_>> {
+    let mut curr = mount_root;
+    let mut segments = path.into_iter().peekable();
+    while let Some(segment) = segments.next() {
+        let is_last = segments.peek().is_none();
+        curr = directory_lookup(&curr, segment)
+            .map_err(|()| {
+                if DEBUG_VFS {println!("failed to find {} with parent {:?}", segment, curr.id)}
+                if is_last {
+                    PathWalkErr::LastSegmentFailed { parent: curr, last_segment: segment }
+                } else {
+                    PathWalkErr::MidPathFailed
+                }
+            })?;
+    }
+    println!("successfully found {:?}", curr.id);
     Ok(curr)
 }

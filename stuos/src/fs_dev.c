@@ -117,7 +117,7 @@ void get_block_device(struct VNodeData inode_num, struct BlockDevice** blk_out, 
 
 }
 
-static uint64_t blockdev_write_file(struct VNodeData inode_num, uint64_t offset, const uint8_t* input_buf, uint64_t num_bytes) {
+static size_t blockdev_write_file(struct VNodeData inode_num, size_t offset, const void* input_buf, size_t num_bytes) {
     struct BlockDevice* dev;
     struct BlockDevicePartition part;
     get_block_device(inode_num, &dev, &part);
@@ -138,7 +138,7 @@ static uint64_t blockdev_write_file(struct VNodeData inode_num, uint64_t offset,
 
         //write over the appropriate region
         while(offset_in_sector < BLOCK_DEVICE_READ_SIZE && bytes_written < num_bytes) {
-            data[offset_in_sector++] = input_buf[bytes_written++];
+            data[offset_in_sector++] = ((const uint8_t*)input_buf)[bytes_written++];
         }
         offset_in_sector = 0;//write from the start of the next sector
 
@@ -150,7 +150,7 @@ static uint64_t blockdev_write_file(struct VNodeData inode_num, uint64_t offset,
     return num_bytes;
 }
 
-static uint64_t blockdev_read_file(struct VNodeData inode_num, uint64_t offset, uint8_t* output_buf, uint64_t num_bytes) {
+static size_t blockdev_read_file(struct VNodeData inode_num, size_t offset, void* output_buf, size_t num_bytes) {
     struct BlockDevice* dev;
     struct BlockDevicePartition part;
     get_block_device(inode_num, &dev, &part);
@@ -174,7 +174,7 @@ static uint64_t blockdev_read_file(struct VNodeData inode_num, uint64_t offset, 
 
         //write over the appropriate region
         while(offset_in_sector < BLOCK_DEVICE_READ_SIZE && bytes_read < num_bytes) {
-            output_buf[bytes_read++] = ((uint8_t*)dev->cache.data)[offset_in_sector++];
+            ((uint8_t*)output_buf)[bytes_read++] = ((uint8_t*)dev->cache.data)[offset_in_sector++];
         }
         offset_in_sector = 0;//write from the start of the next sector
 
@@ -199,7 +199,7 @@ static struct stat blockdev_stat(struct VNodeData inode_num) {
     };
 }
 
-uint64_t devroot_read_dirents(struct VNodeData inode_num, uint64_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, uint64_t dirent_count) {
+size_t devroot_read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
     if(inode_num.inode != DEV_ROOT_DIR_INODE_NUM || inode_num.mount_id != 0) HCF
 
     uint64_t count = 0;
@@ -252,7 +252,7 @@ struct stat devroot_stat(struct VNodeData) {
 
 void devfs_init() {
     vfs_add_mount(
-        vfs_get("/", "/dev", O_DIRECTORY),
+        "/dev",
         (struct VNode) {
             .id = {
                 .inode = DEV_ROOT_DIR_INODE_NUM,
