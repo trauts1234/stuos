@@ -118,11 +118,6 @@ pub extern "C" fn get_file_descriptor(fd_number: i32) -> *const FileOperations {
     //I point into a mutex that then gets unlocked?! danger!!!
     queue().current().file_descriptors[fd_number as usize].as_ref().map(|x| &raw const *x.as_ref()).unwrap_or(null())
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn get_cwd() -> *const i8 {
-    //I point into a mutex that then gets unlocked?! danger!!!
-    queue().current().cwd.as_ptr()
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn replace_current_process(program: LoadedProgram) {

@@ -1,14 +1,12 @@
 use core::{ffi::CStr, mem::MaybeUninit, ptr::write_volatile};
-use alloc::{borrow::ToOwned, rc::Rc};
-use crate::{apic::get_uptime_ms, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, fop_generate_file, fop_generate_pipe}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{get_cwd, queue, run_next_task}};
+use alloc::{ffi::CString, rc::Rc};
+use crate::{apic::get_uptime_ms, fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, fop_generate_file, fop_generate_pipe}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
 
 const DEBUG_SYSCALLS: bool = false;
 
 unsafe extern "C" {
     fn syscall_halt(data: *mut HaltSyscallData);
-    fn syscall_getcwd(data: *mut GetCwdData);
     fn syscall_execve(data: *const ExecveData);
-    fn syscall_stat(data: *mut StatData);
     fn syscall_yield(data: *mut (), processor_state: *const ProcessorState);
 }
 
@@ -43,13 +41,13 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         GET_PGRP_SYSCALL => run_rs(syscall_get_pgrp, data),
         GET_PID_SYSCALL => run_rs(syscall_get_pid, data),
         DUPFD_SYSCALL => run_rs(syscall_dupfd, data),
-        GET_CWD_SYSCALL => unsafe {syscall_getcwd(data.cast());},
+        GET_CWD_SYSCALL => run_rs(syscall_getcwd, data),
         CHDIR_SYSCALL => run_rs(syscall_chdir, data),
         EXECVE_SYSCALL => unsafe {syscall_execve(data.cast())},
         WAIT_SYSCALL => run_rs_with_processor_state(syscall_wait, data, processor_state),
         ISATTY_SYSCALL => run_rs(syscall_isatty, data),
         PIPE_SYSCALL => run_rs(syscall_pipe, data),
-        STAT_SYSCALL => unsafe {syscall_stat(data.cast())},
+        STAT_SYSCALL => run_rs(syscall_stat, data),
         SIGPROCMASK_SYSCALL => todo!(),
         SETSIGNALHANDLER_SYSCALL => todo!(),
         KILL_SYSCALL => todo!(),
@@ -105,7 +103,9 @@ fn syscall_write_fd(mut data: WriteFDData) -> WriteFDData {
 fn syscall_open_file(mut data: OpenFileData) -> OpenFileData {
     let path = unsafe {CStr::from_ptr(data.path)};
     if DEBUG_SYSCALLS {println!("syscall open file: path: {}", path.to_str().unwrap());};
-    let file = unsafe {fop_generate_file(get_cwd(), data.path, data.open_flags)};
+    let q = queue();
+    let cwd = q.current().get_cwd();
+    let file = unsafe {fop_generate_file(cwd, data.path, data.open_flags)};
     let mut q = queue();
     let (fd_number, free_fd) = q.current_mut().find_free_fd(0).unwrap();
     *free_fd = Some(Rc::new(file));
@@ -194,10 +194,24 @@ fn syscall_dupfd(mut data: DupFdData) -> DupFdData {
     data
 }
 
+fn syscall_getcwd(data: GetCwdData) -> GetCwdData {
+    if DEBUG_SYSCALLS {println!("syscall getcwd: {} bytes into {:p}", data.size, data.buf)}
+
+    let path = queue().current().get_cwd().to_canonical() + "\0";
+    assert!(path.len() < data.size.try_into().unwrap());
+    let path = CString::from_vec_with_nul(path.into_bytes()).unwrap();
+    unsafe {
+        strcpy(data.buf, path.as_ptr());
+    }
+
+    data
+}
+
 fn syscall_chdir(data: ChdirData) -> ChdirData {
-    let path = unsafe {CStr::from_ptr(data.path).to_owned()};
-    if DEBUG_SYSCALLS {println!("syscall chdir: {}", path.to_str().unwrap());}
-    queue().current_mut().cwd = path;
+    let path = unsafe {CStr::from_ptr(data.path).to_str().unwrap()};
+    let path = Path::new(path).unwrap();
+    if DEBUG_SYSCALLS {println!("syscall chdir: {:?}", path);}
+    queue().current_mut().set_cwd(path).unwrap();
     data
 }
 
@@ -240,6 +254,24 @@ fn syscall_pipe(_: PipeData) -> PipeData {
         fd_a: fd_a.try_into().unwrap(),
         fd_b: fd_b.try_into().unwrap()
     }
+}
+
+fn syscall_stat(mut data: StatData) -> StatData {
+    let path = unsafe {CStr::from_ptr(data.path).to_str().unwrap()};
+    let path = Path::new(path).unwrap();
+    if DEBUG_SYSCALLS {println!("syscall stat on {:?}", path);}
+    let q = queue();
+    let cwd = q.current().get_cwd();
+    let x = rs_vfs_get(cwd, path, OpenOptions {
+        o_creat: false,
+        o_directory: false,
+        o_trunc: false,
+    }).unwrap();
+    
+    let stat = unsafe {(x.stat_file.unwrap())(x.id)};
+    data.result = stat;
+
+    data
 }
 
 fn syscall_setrlimit(data: SetRLimitData) -> SetRLimitData {

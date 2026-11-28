@@ -152,6 +152,7 @@ static uint64_t file_lseek(void* special_data, int64_t off, int whence) {
     return data->offset;
 }
 
+//TODO oxidise this
 struct FileOperations fop_generate_file(const char* cwd, const char* path, int open_flags) {
     struct OpenVnodeSpecialData* file = malloc(sizeof(struct OpenVnodeSpecialData));
     *file = (struct OpenVnodeSpecialData) {

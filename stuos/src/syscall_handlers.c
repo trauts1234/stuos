@@ -27,14 +27,6 @@ void syscall_halt(struct HaltSyscallData *data) {
     run_next_task(NULL);
 }
 
-void syscall_getcwd(struct GetCwdData* data) {
-    if(DEBUG_SYSCALLS) printf("%s: \n", __func__);
-    const char* cwd = get_cwd();
-    if(strlen(cwd) + 1 > data->size) {HCF}
-
-    strcpy(data->buf, cwd);
-}
-
 void syscall_execve(const struct ExecveData* data) {
     if(DEBUG_SYSCALLS) {
         printf("%s: %s with args ", __func__, data->filename);
@@ -87,72 +79,6 @@ void syscall_execve(const struct ExecveData* data) {
     replace_current_process(loaded);
     run_next_task(NULL);
 }
-
-void syscall_stat(struct StatData* data) {
-    if(DEBUG_SYSCALLS) printf("%s: %s\n", __func__, data->path);
-    struct VNode file = vfs_get(get_cwd(), data->path, 0);
-    data->result = file.stat_file(file.id);
-}
-
-// void syscall_sigprocmask(struct SigProcMaskData* data) {
-    // if(DEBUG_SYSCALLS) printf("%s: \n", __func__);
-    // sigset_t *curr = &get_process(0)->signal_mask;
-    // data->oldset = *curr;
-    // if(data->set) {
-    //     switch (data->how) {
-    //         case SIG_BLOCK:
-    //             *curr |= *data->set;break;
-    //         case SIG_UNBLOCK:
-    //             *curr &= ~*data->set;break;
-    //         case SIG_SETMASK:
-    //             *curr = *data->set;break;
-    //         default:
-    //             HCF
-    //     }
-    // }
-// }
-
-// void syscall_setsignalhandler(struct SetSignalHandlerData *data) {
-    // if(DEBUG_SYSCALLS) printf("%s: \n", __func__);
-    // sighandler_t* sig = get_process(0)->signal_handlers + data->signal_number;
-    // data->old_handler = *sig;
-    // *sig = data->handler;
-// }
-
-// void syscall_kill(struct KillData *data, struct ProcessorState* state) {
-    // if(DEBUG_SYSCALLS) printf("%s: \n", __func__);
-    // if (data->pid > 0) {
-    //     struct ProcessData *proc = get_process(data->pid);
-    //     proc->signal_pending[data->sig] = true;
-    // } else if (data->pid == -1) {
-    //     HCF //send to nearly all processes? nah.
-    // } else {
-    //     // 0 -> -0 (current processes)
-    //     pid_t process_group = data->pid == 0 ? get_process(0)->pgrp : -data->pid;
-    //     pid_t elegible_processes[100];
-    //     uint64_t num_elegible_processes = get_pids(elegible_processes, process_group);
-    //     for(uint64_t i=0; i<num_elegible_processes; i++) {
-    //         struct ProcessData *proc = get_process(elegible_processes[i]);
-    //         proc->signal_pending[data->sig] = true;
-    //     }
-    // }
-
-    // run_next_task(state);
-// }
-
-// void syscall_tcgetattr(struct TcGetAttrData *data) {
-    // if(DEBUG_SYSCALLS) printf("%s: \n", __func__);
-    // //DRY from isatty, TODO out of range file descriptors
-    // struct FileOperations* fop = get_process(0)->file_descriptors[data->fd];
-
-    // data->err = 0;
-    // if(!fop->is_a_tty) {
-    //     data->err = ENOTTY;
-    //     return;
-    // }
-
-    // data->output = tty_settings;
-// }
 
 void syscall_yield(void*, struct ProcessorState *processor_state) {
     if(DEBUG_SYSCALLS) printf("%s: \n", __func__);

@@ -1,5 +1,6 @@
-use core::{ffi::c_void, ptr::null_mut};
+use core::{ffi::c_void, fmt::Display, ptr::null_mut};
 use alloc::rc::Rc;
+use thiserror::Error;
 use crate::{kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, do_nothing_close, invalid_lseek, invalid_read, invalid_write, stdin_read, stdout_write}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
 
 impl Default for rlimit {
@@ -149,6 +150,14 @@ pub enum PollResult {
     }
 }
 
+#[derive(Debug, Error)]
+pub struct SetCwdErr(Path);
+impl Display for SetCwdErr {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "path was not absolute and resolved when setting CWD: {:?}", self.0)
+    }
+}
+
 #[derive(Debug)]
 pub struct Thread {
     pub paused_state: ProcessorState,
@@ -182,7 +191,7 @@ pub struct Process {
     //TODO signals
 
     //must be absolute and resolved
-    pub cwd: Path,
+    cwd: Path,
 
     pub memory_limit: LimitData,
 }
@@ -235,6 +244,16 @@ impl Process {
             threads: Thread::new(program.initial_state),
             identity: self.identity
         }
+    }
+    pub fn get_cwd(&self) -> &Path {
+        &self.cwd
+    }
+    pub fn set_cwd(&mut self, cwd: Path) -> Result<(),SetCwdErr> {
+        if !cwd.resolved() || !cwd.absolute() {
+            return Err(SetCwdErr(cwd))
+        }
+        self.cwd = cwd;
+        Ok(())
     }
     pub fn find_free_fd(&mut self, minimum: usize) -> Result<(usize, &mut Option<Rc<FileOperations>>), ()> {
         for (i, item) in self.file_descriptors.iter_mut().enumerate() {

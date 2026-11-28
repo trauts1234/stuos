@@ -1,6 +1,6 @@
-use core::{fmt::{Debug, Display}, str::Split};
+use core::{fmt::Debug, str::Split};
 
-use alloc::{string::{String, ToString}, vec::Vec};
+use alloc::{format, string::{String, ToString}, vec::Vec};
 use thiserror::Error;
 
 #[derive(Error, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub enum RemovePrefixError {
     SelfNotAbsResolved
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Path {
     /// there is never a leading /
     /// there is never a trailing /
@@ -67,6 +67,13 @@ impl Path {
             is_absolute,
             is_resolved: false,
         })
+    }
+
+    pub fn absolute(&self) -> bool {
+        self.is_absolute
+    }
+    pub fn resolved(&self) -> bool {
+        self.is_resolved
     }
 
     /// cwd should be absolute and resolved
@@ -127,6 +134,15 @@ impl Path {
         .map(|s| Path::new(&s[1..]).unwrap())
         .ok_or(RemovePrefixError::NotRelative)
     }
+
+    //TODO this should be impl Display?
+    pub fn to_canonical(&self) -> String {
+        if self.absolute() {
+            format!("/{}", self.data)
+        } else {
+            self.data.clone()
+        }
+    }
 }
 
 impl<'a> IntoIterator for &'a Path {
@@ -139,7 +155,7 @@ impl<'a> IntoIterator for &'a Path {
     }
 }
 
-impl Display for Path {
+impl Debug for Path {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.is_resolved {
             write!(f, "(resolved)")?;

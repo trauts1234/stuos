@@ -6,7 +6,7 @@ use hashbrown::HashMap;
 use spin::Mutex;
 use thiserror::Error;
 
-use crate::{kern_std::{path::{Path, PathErr}}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
+use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
 
 const DEBUG_VFS: bool = true;
 
@@ -123,15 +123,16 @@ pub extern "C" fn vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32)
         unsafe {CStr::from_ptr(cwd_path)}.to_str().unwrap()
     ).unwrap();
     let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
-    rs_vfs_get(cwd_path, path, open_flags.into()).unwrap()
+    let path = Path::new(path).unwrap();
+    rs_vfs_get(&cwd_path, path, open_flags.into()).unwrap()
 }
 
 #[derive(Error, Debug)]
 enum VfsGetError {
     #[error(transparent)]
-    PathError(#[from] PathErr),
+    ResolutionError(#[from] ResolutionError),
     #[error(transparent)]
-    PathWithCwdErr(#[from] PathWithCwdErr),
+    PathError(#[from] PathErr),
     #[error("ENOTDIR")]
     ENotDir,
     #[error("ENOENT")]
@@ -139,10 +140,10 @@ enum VfsGetError {
 }
 
 #[derive(Debug)]
-struct OpenOptions {
-    o_creat: bool,
-    o_directory: bool,
-    o_trunc: bool,
+pub struct OpenOptions {
+    pub o_creat: bool,
+    pub o_directory: bool,
+    pub o_trunc: bool,
 }
 impl From<i32> for OpenOptions {
     fn from(value: i32) -> Self {
@@ -155,16 +156,15 @@ impl From<i32> for OpenOptions {
         }
     }
 }
-fn rs_vfs_get(cwd: ResolvedPath, path: &str, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
-    if DEBUG_VFS {println!("searching for {} with cwd {} - open flags {:?}", path, cwd, open_flags);}
+pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
+    if DEBUG_VFS {println!("searching for {:?} with cwd {:?} - open flags {:?}", path, cwd, open_flags);}
     //resolve .. and .
-    let unresolved = Path::new(path)?;
-    let full_path = ResolvedPath::with_cwd(&cwd, &unresolved)?;
-    if DEBUG_VFS {println!("resolved {}", full_path)}
+    let full_path = path.resolve(cwd)?;
+    if DEBUG_VFS {println!("resolved {:?}", full_path)}
     //find the mount point and strip its prefix
     let (mount_path, mount_root) = rs_vfs_resolve_mount(&full_path).expect("not even / is mounted!");
     let under_mount_path = full_path.remove_prefix(&mount_path).unwrap();
-    if DEBUG_VFS {println!("resolved mounts, now searching for {} under {:?}", under_mount_path, mount_root.id);}
+    if DEBUG_VFS {println!("resolved mounts, now searching for {:?} under {:?}", under_mount_path, mount_root.id);}
 
     let resolved = match walk_path(mount_root, &under_mount_path) {
         //success
@@ -205,7 +205,7 @@ enum PathWalkErr<'a> {
         last_segment: &'a str
     }
 }
-fn walk_path(mount_root: VNode, path: &ResolvedPath) -> Result<VNode, PathWalkErr<'_>> {
+fn walk_path(mount_root: VNode, path: &Path) -> Result<VNode, PathWalkErr<'_>> {
     let mut curr = mount_root;
     let mut segments = path.into_iter().peekable();
     while let Some(segment) = segments.next() {

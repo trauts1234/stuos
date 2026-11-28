@@ -46,7 +46,6 @@ void set_current_as_zombie(uint8_t exit_code);
 
 const struct FileOperations *get_file_descriptor(int fd_number);
 void set_file_descriptor(int fd_number, struct FileOperations operations);
-const char *get_cwd();
 void replace_current_process(struct LoadedProgram program);
 
 
