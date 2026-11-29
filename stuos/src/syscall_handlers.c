@@ -8,7 +8,6 @@
 #include "debugging.h"
 #include <uapi/syscalls.h>
 #include <uapi/types.h>
-#include "pipes_and_files.h"
 #include "scheduling.h"
 #include "tty.h"
 #include "apic.h"

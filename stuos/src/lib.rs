@@ -3,7 +3,6 @@
 extern crate alloc;
 
 mod scheduling;
-mod pipes_and_files;
 pub mod rs_uapi;
 pub mod processes;
 mod syscall_handlers;
@@ -13,3 +12,5 @@ pub mod apic;
 pub mod fs2;
 pub mod kern_std;
 pub mod vfs;
+mod file_operations;
+mod tty;

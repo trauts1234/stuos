@@ -14,7 +14,7 @@ void tty_write_char(char c);
 //read from the TTY's buffer
 // reads up to num bytes, or up to and including a newline
 //returns 0 if there isn't anything to read
-uint64_t tty_read(char* out, uint64_t num);
+size_t tty_read(char* out, size_t num);
 
 //provide keyboard input to the TTY
 //this is called by the PS/2 driver

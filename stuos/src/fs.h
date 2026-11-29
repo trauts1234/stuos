@@ -28,7 +28,7 @@ struct VNode {
     ///
     /// Returns:
     /// number of bytes written
-    size_t (*write_file)(struct VNodeData inode_num, size_t offset, const void* input_buf, size_t num_bytes);
+    size_t (*write_file)(struct VNodeData inode_num, off_t offset, const void* input_buf, size_t num_bytes);
 
     /// This function should check that file is a valid file, then try to read `num_bytes` bytes into `out` at index in the file `offset`
     ///
@@ -36,7 +36,7 @@ struct VNode {
     ///
     /// Returns:
     /// number of bytes read
-    size_t (*read_file)(struct VNodeData inode_num, size_t offset, void* output_buf, size_t num_bytes);
+    size_t (*read_file)(struct VNodeData inode_num, off_t offset, void* output_buf, size_t num_bytes);
 
     /// This function should check that `parent` is a directory node, then create a new inode of type `new_inode_type`, returning the VNode that was created into out.
     /// parent.inode_number == 0 means that there is no parent, and the inode that is created is the root node

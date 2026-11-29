@@ -1,7 +1,6 @@
 #ifndef SCHEDULING_H
 #define SCHEDULING_H
 
-#include "pipes_and_files.h"
 #include "signal.h"
 #include <uapi/resource.h>
 #include <uapi/signal.h>

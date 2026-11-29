@@ -1,4 +1,5 @@
 #include "debugging.h"
+#include <uapi/stdbool.h>
 #include <uapi/stdint.h>
 #include "uapi/termios.h"
 #include "display.h"
@@ -207,10 +208,10 @@ void tty_provide_stdin(char x) {
     }
 }
 
-uint64_t tty_read(char* out, uint64_t num) {
+size_t tty_read(char* out, size_t num) {
     if(tty_settings.c_lflag & ICANON) {
         // don't read past a newline, or don't read anything
-        uint64_t end_position = find_newline_in_input_buffer();
+        size_t end_position = find_newline_in_input_buffer();
         if(end_position < num) {
             num = end_position;
         }
@@ -223,13 +224,13 @@ uint64_t tty_read(char* out, uint64_t num) {
     if(num == 0) return 0;//early return
 
     //read until output buffer is full or I have copied a newline
-    for(uint64_t i=0; i < num; i++) {
+    for(size_t i=0; i < num; i++) {
         out[i] = input_buffer[i];
     }
 
     //shuffle the remaining data down
-    uint64_t remaining = (uint64_t)(next - input_buffer) - num;
-    for(uint64_t j=0; j < remaining; j++) {
+    size_t remaining = (size_t)(next - input_buffer) - num;
+    for(size_t j=0; j < remaining; j++) {
         input_buffer[j] = input_buffer[j+num];
     }
     //adjust write pointer

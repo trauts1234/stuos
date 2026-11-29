@@ -5,7 +5,6 @@
 #include "uapi/page_size.h"
 #include "physical_slab_allocation.h"
 #include "memory.h"
-#include "pipes_and_files.h"
 #include "scheduling.h"
 #include <uapi/stdbool.h>
 #include <uapi/stddef.h>

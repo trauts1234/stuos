@@ -4,22 +4,26 @@ This kernel + libc project is to prove that I can run userspace processes withou
 
 ## Installing on Debian and Ubuntu
 Various dependencies are required for compiling and running the OS.
-1. install the following dependencies from apt:
+- install the following dependencies from apt:
 ```bash
 sudo apt install qemu-utils qemu-system-x86 qemu-system-gui xorriso git curl build-essential nasm mtools
 ```
-2. install x86_64-elf-gcc from source or via [homebrew](https://brew.sh/)
-3. install [rust](https://doc.rust-lang.org/cargo/getting-started/installation.html)
-4. download and compile toolchain:
+- install x86_64-elf-gcc from source or via [homebrew](https://brew.sh/)
+- install [rust](https://doc.rust-lang.org/cargo/getting-started/installation.html)
+- add the compiler target:
+```bash
+rustup target add x86_64-unknown-none
+```
+- download and compile toolchain:
 ```bash
 cd ports && ./download.sh
 ```
 
-5. compile the OS: 
+- compile the OS: 
 ```bash
 ./build.sh
 ```
-6. run the OS in QEMU:
+- run the OS in QEMU:
 ```bash
 ./run.sh
 ```

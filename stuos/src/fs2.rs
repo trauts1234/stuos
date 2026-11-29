@@ -6,7 +6,7 @@ use hashbrown::HashMap;
 use spin::Mutex;
 use thiserror::Error;
 
-use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
+use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
 
 const DEBUG_VFS: bool = true;
 
@@ -31,7 +31,7 @@ pub struct VNode {
     pub write_file: ::core::option::Option<
         unsafe extern "C" fn(
             inode_num: VNodeData,
-            offset: usize,
+            offset: off_t,
             input_buf: *const (),
             num_bytes: usize,
         ) -> usize,
@@ -40,10 +40,10 @@ pub struct VNode {
     pub read_file: ::core::option::Option<
         unsafe extern "C" fn(
             inode_num: VNodeData,
-            offset: usize,
+            offset: off_t,
             output_buf: *mut (),
             num_bytes: usize,
-        ) -> usize,
+        ) -> isize,
     >,
     #[doc = " This function should check that `parent` is a directory node, then create a new inode of type `new_inode_type`, returning the VNode that was created into out.\n parent.inode_number == 0 means that there is no parent, and the inode that is created is the root node\n `name` is cloned\n\n Returns:\n 0 on success"]
     pub create_inode: ::core::option::Option<

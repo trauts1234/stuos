@@ -1,6 +1,6 @@
-use core::{ffi::CStr, mem::MaybeUninit, ptr::write_volatile};
+use core::{ffi::CStr, ptr::write_volatile};
 use alloc::{ffi::CString, rc::Rc};
-use crate::{apic::get_uptime_ms, fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, pipes_and_files::{FileOperations, fop_generate_file, fop_generate_pipe}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
+use crate::{apic::get_uptime_ms, file_operations::pipe::make_pipe, fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -240,15 +240,15 @@ fn syscall_isatty(mut data: IsattyData) -> IsattyData {
 
 fn syscall_pipe(_: PipeData) -> PipeData {
     if DEBUG_SYSCALLS {println!("syscall pipe:");}
-    let mut pipes: [MaybeUninit<FileOperations>; 2] = [MaybeUninit::uninit(), MaybeUninit::uninit()];
-    unsafe {fop_generate_pipe((&raw mut pipes).cast());}
+
+    let (pipe_in, pipe_out) = make_pipe();
     let mut q = queue();
     let current = q.current_mut();
 
     let (fd_a, file) = current.find_free_fd(0).unwrap();
-    *file = unsafe {Some(Rc::new(pipes[0].assume_init_read()))};
+    *file = unsafe {Some(Rc::new(pipe_in))};
     let (fd_b, file) = current.find_free_fd(fd_a+1).unwrap();
-    *file = unsafe {Some(Rc::new(pipes[1].assume_init_read()))};
+    *file = unsafe {Some(Rc::new(pipe_out))};
 
     PipeData {
         fd_a: fd_a.try_into().unwrap(),
