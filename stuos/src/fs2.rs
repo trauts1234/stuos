@@ -1,12 +1,8 @@
-use core::{ffi::CStr, hash::Hash, mem::MaybeUninit};
+use core::{ffi::CStr, hash::Hash};
 
-use alloc::vec::Vec;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap;
-use spin::Mutex;
 use thiserror::Error;
 
-use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_APPEND, O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFREG, dirent, mode_t, off_t, stat}, scheduling::queue, vfs::mounting::{rs_vfs_add_mount, rs_vfs_resolve_mount}};
+use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, scheduling::queue, vfs::mounting::rs_vfs_resolve_mount};
 
 const DEBUG_VFS: bool = true;
 
@@ -124,6 +120,7 @@ pub extern "C" fn vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32)
     ).unwrap();
     let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
     let path = Path::new(path).unwrap();
+    println!("vfs_get on {:?}", path);
     rs_vfs_get(&cwd_path, path, open_flags.into()).unwrap()
 }
 
@@ -170,8 +167,7 @@ pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNo
     let full_path = path.resolve(cwd)?;
     if DEBUG_VFS {println!("resolved {:?}", full_path)}
     //find the mount point and strip its prefix
-    let (mount_path, mount_root) = rs_vfs_resolve_mount(&full_path).expect("not even / is mounted!");
-    let under_mount_path = full_path.remove_prefix(&mount_path).unwrap();
+    let (under_mount_path, mount_root) = rs_vfs_resolve_mount(&full_path).expect("not even / is mounted!");
     if DEBUG_VFS {println!("resolved mounts, now searching for {:?} under {:?}", under_mount_path, mount_root.id);}
 
     let resolved = match walk_path(mount_root, &under_mount_path) {
@@ -193,11 +189,11 @@ pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNo
     };
 
     let stat_data = unsafe { resolved.stat_file.unwrap()(resolved.id) };
-    if (stat_data.st_mode & S_IFDIR as u32 != 0) != open_flags.o_directory {
+    if ((stat_data.st_mode as i32 & S_IFMT) == S_IFDIR) != open_flags.o_directory {
         return Err(VfsGetError::ENotDir)
     }
     if open_flags.o_trunc {
-        assert!(stat_data.st_mode & S_IFREG as u32 != 0);//tried to open_clear a non-file
+        assert!((stat_data.st_mode as i32 & S_IFMT) == S_IFREG);//tried to open_clear a non-file
         unsafe {resolved.ftruncate.unwrap()(resolved.id, 0)};
     }
 

@@ -19,10 +19,15 @@ pub extern "C" fn vfs_add_mount(mount_against: *const i8, filesystem_root: VNode
 pub fn rs_vfs_add_mount(mount_against: Path, filesystem_root: VNode) {
     assert!(mount_against.absolute());
     assert!(mount_against.resolved());
+    println!("mounting {:?}", mount_against);
     MOUNTS.try_lock().unwrap()
     .push((mount_against, filesystem_root));
 }
 
+/// ### Returns
+/// (path from the mount point to the file, mount point root)
+/// 
+/// i.e if you search for /home/stu/foo/bar.txt, with /home/stu mounted, you would get (foo/bar.txt, vnode for /home/stu)
 pub fn rs_vfs_resolve_mount(path: &Path) -> Option<(Path, VNode)> {
     if DEBUG_MOUNTING {
         println!("finding mounts for {}", path.to_canonical())
@@ -30,8 +35,7 @@ pub fn rs_vfs_resolve_mount(path: &Path) -> Option<(Path, VNode)> {
     MOUNTS.try_lock().unwrap()
     .iter()
     .filter_map(|(p, v)| path.remove_prefix(p).ok().map(|rel| (rel, v)))//get only parent paths e.g get c/d for /a/b/c/d with mount /a/b
-    .inspect(|(p,_)| if DEBUG_MOUNTING {println!("candidate mount point {}", p.to_canonical())})
     .max_by_key(|(p, _)| p.into_iter().count())//get the longest parent, since that is the mount point
-    .inspect(|(p,_)| if DEBUG_MOUNTING {println!("best mount point {}", p.to_canonical())})
+    .inspect(|(p,_)| if DEBUG_MOUNTING {println!("from best mount point, follow {:?}", p)})
     .map(|(p,v)| (p.clone(),v.clone()))
 }

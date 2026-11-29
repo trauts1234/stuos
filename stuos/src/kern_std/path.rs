@@ -46,26 +46,35 @@ impl Path {
         Self { data: String::new(), is_absolute: true, is_resolved: true }
     }
     pub fn new(path: &str) -> Result<Self, PathErr> {
-        let is_absolute = path.starts_with("/");
-        let path = path.strip_prefix("/").unwrap_or(path);
-        let path = path.strip_suffix('/').unwrap_or(path);
-        if path.contains('\0') {
-            return Err(PathErr::ContainsNullByte.into());
-        }
         if path == "" {
             return Err(PathErr::ContainsEmptySegment.into())
         }
-        for segment in path.split('/') {
-            match segment {
-                "" => return Err(PathErr::ContainsEmptySegment.into()),
-                _ => {}
+
+        let is_absolute = path.starts_with("/");
+        //strip leading and trailing slash
+        let path = path.strip_prefix("/").unwrap_or(path);
+        let path = path.strip_suffix('/').unwrap_or(path);
+
+        if path.contains('\0') {
+            return Err(PathErr::ContainsNullByte.into());
+        }
+        let mut is_resolved = true;
+        if path != "" {
+            for segment in path.split('/') {
+                match segment {
+                    "" => return Err(PathErr::ContainsEmptySegment.into()),
+                    "." | ".." => {
+                        is_resolved = false;
+                    }
+                    _ => {}
+                }
             }
         }
 
         Ok(Self {
             data: path.to_string(),
             is_absolute,
-            is_resolved: false,
+            is_resolved,
         })
     }
 
