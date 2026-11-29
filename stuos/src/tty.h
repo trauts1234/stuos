@@ -1,7 +1,7 @@
 #ifndef TTY_H
 #define TTY_H
 
-#include <uapi/stdint.h>
+#include <uapi/stddef.h>
 
 extern struct termios tty_settings;
 

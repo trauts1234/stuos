@@ -117,7 +117,7 @@ void get_block_device(struct VNodeData inode_num, struct BlockDevice** blk_out, 
 
 }
 
-static size_t blockdev_write_file(struct VNodeData inode_num, size_t offset, const void* input_buf, size_t num_bytes) {
+static size_t blockdev_write_file(struct VNodeData inode_num, off_t offset, const void* input_buf, size_t num_bytes) {
     struct BlockDevice* dev;
     struct BlockDevicePartition part;
     get_block_device(inode_num, &dev, &part);
@@ -150,7 +150,7 @@ static size_t blockdev_write_file(struct VNodeData inode_num, size_t offset, con
     return num_bytes;
 }
 
-static size_t blockdev_read_file(struct VNodeData inode_num, size_t offset, void* output_buf, size_t num_bytes) {
+static size_t blockdev_read_file(struct VNodeData inode_num, off_t offset, void* output_buf, size_t num_bytes) {
     struct BlockDevice* dev;
     struct BlockDevicePartition part;
     get_block_device(inode_num, &dev, &part);
