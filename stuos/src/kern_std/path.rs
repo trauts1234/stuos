@@ -3,6 +3,8 @@ use core::{fmt::Debug, str::Split};
 use alloc::{format, string::{String, ToString}, vec::Vec};
 use thiserror::Error;
 
+use crate::println;
+
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum PathErr {
     #[error("path contains \0")]
@@ -138,9 +140,10 @@ impl Path {
             return Err(RemovePrefixError::ParentNotAbsResolved)
         }
         
+        println!("removing {{{}}} from {{{}}}", parent.data, self.data);
         self.data
         .strip_prefix(&parent.data)
-        .map(|s| Path::new(&s[1..]).unwrap())
+        .map(|s| Path::new(s.strip_prefix('/').unwrap_or(s)).unwrap())
         .ok_or(RemovePrefixError::NotRelative)
     }
 
