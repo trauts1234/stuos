@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::write_volatile};
 use alloc::{ffi::CString, rc::Rc};
-use crate::{apic::get_uptime_ms, file_operations::pipe::make_pipe, fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
+use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -95,17 +95,19 @@ fn syscall_write_fd(mut data: WriteFDData) -> WriteFDData {
     if DEBUG_SYSCALLS {println!("syscall write fd: write {} bytes to fd {}", data.num_bytes, data.file_descriptor_number);}
     let q = queue();
     let fd = q.current().file_descriptors[data.file_descriptor_number as usize].as_ref().unwrap();
-    data.num_bytes_actually_written = unsafe {(fd.write)(fd.special_data, data.buffer, data.num_bytes)};
+    data.num_bytes_actually_written = fd.write(data.buffer, data.num_bytes);
 
     data
 }
 
 fn syscall_open_file(mut data: OpenFileData) -> OpenFileData {
-    let path = unsafe {CStr::from_ptr(data.path)};
-    if DEBUG_SYSCALLS {println!("syscall open file: path: {}", path.to_str().unwrap());};
+    let path = unsafe {CStr::from_ptr(data.path)}.to_str().unwrap();
+    if DEBUG_SYSCALLS {println!("syscall open file: path: {}", path);};
     let q = queue();
     let cwd = q.current().get_cwd();
-    let file = unsafe {fop_generate_file(cwd, data.path, data.open_flags)};
+    let path = Path::new(path).unwrap();
+    let open_flags = OpenOptions::from(data.open_flags);
+    let file = OpenFile::new(rs_vfs_get(cwd, path, open_flags).unwrap());
     let mut q = queue();
     let (fd_number, free_fd) = q.current_mut().find_free_fd(0).unwrap();
     *free_fd = Some(Rc::new(file));
@@ -133,7 +135,8 @@ fn syscall_lseek_fd(mut data: LseekFDData) -> LseekFDData {
     if DEBUG_SYSCALLS {println!("syscall lseek fd: offset {} in fd {}. whence: {}", data.offset, data.file_descriptor_number, data.whence);}
     let q = queue();
     let file_operations = q.current().file_descriptors[data.file_descriptor_number as usize].as_ref().unwrap();
-    data.actual_offset = unsafe {(file_operations.offset)(file_operations.special_data, data.offset, data.whence)}.try_into().unwrap();
+    let whence: Whence = data.whence.try_into().unwrap();
+    data.actual_offset = file_operations.lseek(data.offset, whence);
 
     data
 }
@@ -233,7 +236,7 @@ fn syscall_wait(data: WaitData, state: ProcessorState) -> WaitData {
 
 fn syscall_isatty(mut data: IsattyData) -> IsattyData {
     if DEBUG_SYSCALLS {println!("syscall isatty on fd {}", data.fd);}
-    data.result = queue().current().file_descriptors[data.fd as usize].as_ref().unwrap().is_a_tty.into();
+    data.result = queue().current().file_descriptors[data.fd as usize].as_ref().unwrap().isatty().into();
     
     data
 }
@@ -246,9 +249,9 @@ fn syscall_pipe(_: PipeData) -> PipeData {
     let current = q.current_mut();
 
     let (fd_a, file) = current.find_free_fd(0).unwrap();
-    *file = unsafe {Some(Rc::new(pipe_in))};
+    *file = Some(Rc::new(pipe_in));
     let (fd_b, file) = current.find_free_fd(fd_a+1).unwrap();
-    *file = unsafe {Some(Rc::new(pipe_out))};
+    *file = Some(Rc::new(pipe_out));
 
     PipeData {
         fd_a: fd_a.try_into().unwrap(),

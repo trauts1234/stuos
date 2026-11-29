@@ -36,7 +36,7 @@ void syscall_execve(const struct ExecveData* data) {
         }
         printf("\n");
     }
-    const struct VNode to_execute = vfs_get(get_cwd(), data->filename, 0);
+    const struct VNode to_execute = vfs_get_auto_cwd(data->filename, 0);
 
     uint64_t argc=0;
     for(;data->argv[argc]; argc++);

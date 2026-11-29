@@ -15,6 +15,7 @@ extern FILE *stdout;
 extern FILE *stderr;
 
 //used for whence, when lseeking
+//values are copied implicitly in rust
 # define SEEK_SET	0	/* Seek from beginning of file.  */
 # define SEEK_CUR	1	/* Seek from current position.  */
 # define SEEK_END	2	/* Seek from end of file.  */

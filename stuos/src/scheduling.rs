@@ -114,12 +114,6 @@ pub extern "C" fn set_current_as_zombie(exit_code: u8) {
     queue().current_mut().curr_thread_mut().waiting_state = Some(WaitingState::AmZombie { exit_code })
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn get_file_descriptor(fd_number: i32) -> *const FileOperations {
-    //I point into a mutex that then gets unlocked?! danger!!!
-    queue().current().file_descriptors[fd_number as usize].as_ref().map(|x| &raw const *x.as_ref()).unwrap_or(null())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn replace_current_process(program: LoadedProgram) {
     let mut q = queue();
     q.current_mut().replace(program);

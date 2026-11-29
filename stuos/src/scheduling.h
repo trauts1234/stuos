@@ -43,8 +43,6 @@ void run_next_task(const struct ProcessorState* const interrupted_processor_stat
 
 void set_current_as_zombie(uint8_t exit_code);
 
-const struct FileOperations *get_file_descriptor(int fd_number);
-void set_file_descriptor(int fd_number, struct FileOperations operations);
 void replace_current_process(struct LoadedProgram program);
 
 

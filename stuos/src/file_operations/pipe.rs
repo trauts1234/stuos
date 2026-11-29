@@ -1,3 +1,5 @@
+use core::fmt::Debug;
+
 use alloc::{collections::VecDeque, sync::Arc};
 use spin::mutex::Mutex;
 
@@ -10,7 +12,7 @@ struct PipeData {
     writer_alive: bool
 }
 
-//be careful when cloning, as there is a reference count!
+
 pub struct PipeReadEnd(Arc<Mutex<PipeData>>);
 
 pub struct PipeWriteEnd(Arc<Mutex<PipeData>>);
@@ -28,8 +30,19 @@ pub fn make_pipe() -> (PipeReadEnd, PipeWriteEnd) {
     )
 }
 
+impl Debug for PipeReadEnd {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PipeReadEnd").finish_non_exhaustive()
+    }
+}
+impl Debug for PipeWriteEnd {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PipeWriteEnd").finish_non_exhaustive()
+    }
+}
+
 impl FileOperations for PipeReadEnd {
-    fn read_nonblocking(&mut self, destination: *mut core::ffi::c_void, num_bytes: usize) -> Option<isize> {
+    fn read_nonblocking(&self, destination: *mut core::ffi::c_void, num_bytes: usize) -> Option<isize> {
         let mut pipe_data = self.0.try_lock().unwrap();
 
         if !pipe_data.writer_alive {
@@ -50,11 +63,11 @@ impl FileOperations for PipeReadEnd {
         Some(num_read.try_into().unwrap())
     }
 
-    fn write(&mut self, src: *const core::ffi::c_void, num_bytes: usize) -> usize {
+    fn write(&self, src: *const core::ffi::c_void, num_bytes: usize) -> usize {
         panic!("tried to write into the read end of a pipe")
     }
 
-    fn lseek(&mut self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
+    fn lseek(&self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
         panic!("tried to lseek on a pipe")
     }
 
@@ -70,11 +83,11 @@ impl Drop for PipeReadEnd {
 }
 
 impl FileOperations for PipeWriteEnd {
-    fn read_nonblocking(&mut self, destination: *mut core::ffi::c_void, num_bytes: usize) -> Option<isize> {
+    fn read_nonblocking(&self, destination: *mut core::ffi::c_void, num_bytes: usize) -> Option<isize> {
         panic!("tried to read from the write end of a pipe")
     }
 
-    fn write(&mut self, src: *const core::ffi::c_void, num_bytes: usize) -> usize {
+    fn write(&self, src: *const core::ffi::c_void, num_bytes: usize) -> usize {
         let mut pipe_data = self.0.try_lock().unwrap();
 
         if !pipe_data.reader_alive {
@@ -89,7 +102,7 @@ impl FileOperations for PipeWriteEnd {
         num_bytes
     }
 
-    fn lseek(&mut self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
+    fn lseek(&self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
         panic!("tried to lseek on a pipe")
     }
 

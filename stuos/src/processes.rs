@@ -1,7 +1,7 @@
-use core::{ffi::c_void, fmt::Display, ptr::null_mut};
+use core::{ffi::c_void, fmt::Display};
 use alloc::rc::Rc;
 use thiserror::Error;
-use crate::{kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
+use crate::{file_operations::{file_operations::FileOperations, stdio::{StdinFileOperations, StdoutFileOperations}}, kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
 
 impl Default for rlimit {
     fn default() -> Self {
@@ -179,7 +179,7 @@ pub struct Process {
     /// PAGE_SIZE aligned, represents where the ELF's heap starts - This is only to tell the ELF if they request this information via syscall
     pub heap_start: *mut (),
 
-    pub file_descriptors: [Option<Rc<FileOperations>>; OPEN_MAX],
+    pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
 
     pub page_table_root: u64,//or usize?
 
@@ -255,7 +255,7 @@ impl Process {
         self.cwd = cwd;
         Ok(())
     }
-    pub fn find_free_fd(&mut self, minimum: usize) -> Result<(usize, &mut Option<Rc<FileOperations>>), ()> {
+    pub fn find_free_fd(&mut self, minimum: usize) -> Result<(usize, &mut Option<Rc<dyn FileOperations>>), ()> {
         for (i, item) in self.file_descriptors.iter_mut().enumerate() {
             if item.is_none() && i >= minimum {
                 return Ok((i, item))
@@ -291,9 +291,9 @@ impl Process {
             },
             Some(WaitingState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr }) => {
                 let fop = self.file_descriptors[fd_num].as_ref().unwrap();
-                let result = unsafe {(fop.read_nonblocking)(fop.special_data, output_buf, num_bytes)};
-                if result.read_something {
-                    unsafe {*output_num_bytes_ptr = result.bytes_read}
+                let result = fop.read_nonblocking(output_buf, num_bytes);
+                if let Some(bytes_read) = result {
+                    unsafe {*output_num_bytes_ptr = bytes_read.try_into().unwrap()}
                     PollResult::HandleWaiting { remove_zombie: None }
                 } else {
                     PollResult::DoNothing
@@ -320,35 +320,14 @@ impl Process {
     }
 }
 
-fn default_fd() -> [Option<Rc<FileOperations>>; OPEN_MAX] {
-    let mut result = [const { None }; OPEN_MAX];
+fn default_fd() -> [Option<Rc<dyn FileOperations>>; OPEN_MAX] {
+    let mut result: [Option<Rc<dyn FileOperations>>; OPEN_MAX] = [const { None }; OPEN_MAX];
     //stdin
-    result[0] = Some(Rc::new(FileOperations {
-        special_data: null_mut(),
-        read_nonblocking: stdin_read,
-        write: invalid_write,
-        offset: invalid_lseek,
-        close: do_nothing_close,
-        is_a_tty: true,
-    }));
+    result[0] = Some(Rc::new(StdinFileOperations{}));
     //stdout
-    result[1] = Some(Rc::new(FileOperations {
-        special_data: null_mut(),
-        read_nonblocking: invalid_read,
-        write: stdout_write,
-        offset: invalid_lseek,
-        close: do_nothing_close,
-        is_a_tty: true
-    }));
+    result[1] = Some(Rc::new(StdoutFileOperations{}));
     //stderr
-    result[2] = Some(Rc::new(FileOperations {
-        special_data: null_mut(),
-        read_nonblocking: invalid_read,
-        write: stdout_write,
-        offset: invalid_lseek,
-        close: do_nothing_close,
-        is_a_tty: true
-    }));
+    result[2] = Some(Rc::new(StdoutFileOperations{}));
 
     result
 }
