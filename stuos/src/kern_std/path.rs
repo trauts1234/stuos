@@ -1,9 +1,7 @@
-use core::{fmt::Debug, str::Split};
+use core::{fmt::{Debug, Display}, str::Split};
 
-use alloc::{format, string::{String, ToString}, vec::Vec};
+use alloc::{string::{String, ToString}, vec::Vec};
 use thiserror::Error;
-
-use crate::println;
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum PathErr {
@@ -150,15 +148,6 @@ impl Path {
         .map(|s| Path::new(s.strip_prefix('/').unwrap_or(s)).unwrap())
         .ok_or(RemovePrefixError::NotRelative)
     }
-
-    //TODO this should be impl Display?
-    pub fn to_canonical(&self) -> String {
-        if self.absolute() {
-            format!("/{}", self.data)
-        } else {
-            self.data.clone()
-        }
-    }
 }
 
 pub enum PathIter<'a> {
@@ -186,6 +175,16 @@ impl<'a> IntoIterator for &'a Path {
             PathIter::Empty
         } else {
             PathIter::Split(self.data.split('/'))
+        }
+    }
+}
+
+impl Display for Path {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.absolute() {
+            write!(f, "/{}", self.data)
+        } else {
+            write!(f, "{}", self.data)
         }
     }
 }

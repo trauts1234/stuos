@@ -30,7 +30,7 @@ pub fn rs_vfs_add_mount(mount_against: Path, filesystem_root: VNode) {
 /// i.e if you search for /home/stu/foo/bar.txt, with /home/stu mounted, you would get (foo/bar.txt, vnode for /home/stu)
 pub fn rs_vfs_resolve_mount(path: &Path) -> Option<(Path, VNode)> {
     if DEBUG_MOUNTING {
-        println!("finding mounts for {}", path.to_canonical())
+        println!("finding mounts for {}", path)
     }
     MOUNTS.try_lock().unwrap()
     .iter()

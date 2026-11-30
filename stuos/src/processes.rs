@@ -159,15 +159,22 @@ impl Display for SetCwdErr {
 }
 
 #[derive(Debug)]
-pub struct Thread {
-    pub paused_state: ProcessorState,
-    pub waiting_state: Option<WaitingState>,
+pub enum Thread {
+    Alive {
+        paused_state: ProcessorState,
+    },
+    Waiting {
+        paused_state: ProcessorState,
+        waiting_state: Option<WaitingState>,
+    },
+    Cancelled {
+        exit_code: u8
+    }
 }
 impl Thread {
     fn new(state: ProcessorState) -> Self {
-        Thread {
+        Thread::Alive {
             paused_state: state,
-            waiting_state: None,
         }
     }
 }
