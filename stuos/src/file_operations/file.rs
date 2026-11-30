@@ -35,7 +35,7 @@ impl FileOperations for OpenFile {
             Whence::SeekCur => self.offset.load(Ordering::Relaxed) + offset,//TODO TOCTOU here?
             Whence::SeekEnd => file_size + offset,
         };
-        assert!(attempt >= 0 && attempt < file_size);
+        assert!(attempt >= 0);
         self.offset.store(attempt, Ordering::Relaxed);
         attempt
     }

@@ -162,7 +162,7 @@ int main(int argc, char *argv[]) {
     printf("running execve test\n");
     pid_t p = fork();
     if(p == 0) {
-        execve("other.out", (char*const []) {"other.out", NULL}, (char*const []) {"myenv:100", NULL});
+        execve("/bin/other.out", (char*const []) {"other.out", NULL}, (char*const []) {"myenv:100", NULL});
     } else {
         int status = 0;
         waitpid(p, &status, 0);

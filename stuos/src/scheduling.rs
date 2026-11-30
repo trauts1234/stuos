@@ -1,4 +1,3 @@
-use core::ptr::null;
 use crate::{memory::set_pml4_phys, processes::{LoadedProgram, PollResult, Process, ProcessorState, WaitingState}, rs_uapi::{types::Pid}};
 use alloc::collections::VecDeque;
 use foldhash::fast::FixedState;

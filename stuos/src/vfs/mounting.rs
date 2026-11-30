@@ -5,7 +5,7 @@ use spin::Mutex;
 
 use crate::{fs2::VNode, kern_std::path::Path, println};
 
-const DEBUG_MOUNTING: bool = true;
+const DEBUG_MOUNTING: bool = false;
 
 static MOUNTS: Mutex<Vec<(Path, VNode)>> = Mutex::new(Vec::new());
 
@@ -19,7 +19,7 @@ pub extern "C" fn vfs_add_mount(mount_against: *const i8, filesystem_root: VNode
 pub fn rs_vfs_add_mount(mount_against: Path, filesystem_root: VNode) {
     assert!(mount_against.absolute());
     assert!(mount_against.resolved());
-    println!("mounting {:?}", mount_against);
+    if DEBUG_MOUNTING {println!("mounting {:?}", mount_against)};
     MOUNTS.try_lock().unwrap()
     .push((mount_against, filesystem_root));
 }

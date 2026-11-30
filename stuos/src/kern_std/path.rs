@@ -73,6 +73,8 @@ impl Path {
             }
         }
 
+        assert!(!path.starts_with('/'));
+        assert!(!path.ends_with('/'));
         Ok(Self {
             data: path.to_string(),
             is_absolute,
@@ -124,6 +126,9 @@ impl Path {
             }
         }
 
+        assert!(
+            !stack.iter().any(|x| x.contains('/') || *x == "")
+        );
         Ok(Self {
             data: stack.join("/"),
             is_absolute: true,
@@ -132,7 +137,7 @@ impl Path {
     }
 
     /// self and potential_parent should be absolute and resolved
-    pub fn remove_prefix(&self, parent: &Self) -> Result<Path, RemovePrefixError> {
+    pub fn remove_prefix(&self, parent: &Self) -> Result<Self, RemovePrefixError> {
         if !(self.is_absolute && self.is_resolved) {
             return Err(RemovePrefixError::SelfNotAbsResolved)
         }
@@ -140,7 +145,6 @@ impl Path {
             return Err(RemovePrefixError::ParentNotAbsResolved)
         }
         
-        println!("removing {{{}}} from {{{}}}", parent.data, self.data);
         self.data
         .strip_prefix(&parent.data)
         .map(|s| Path::new(s.strip_prefix('/').unwrap_or(s)).unwrap())
@@ -157,13 +161,32 @@ impl Path {
     }
 }
 
-impl<'a> IntoIterator for &'a Path {
+pub enum PathIter<'a> {
+    Empty,
+    Split(Split<'a, char>),
+}
+
+impl<'a> Iterator for PathIter<'a> {
     type Item = &'a str;
 
-    type IntoIter = Split<'a, char>;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            PathIter::Empty => None,
+            PathIter::Split(iter) => iter.next(),
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a Path {
+    type Item = &'a str;
+    type IntoIter = PathIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.data.split('/')
+        if self.data.is_empty() {
+            PathIter::Empty
+        } else {
+            PathIter::Split(self.data.split('/'))
+        }
     }
 }
 

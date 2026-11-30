@@ -1,5 +1,5 @@
-#include "assert.h"
-#include "unistd.h"
+#include <assert.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +21,7 @@ void file_test() {
     for(uint64_t i = 0; i<sizeof(rw_files)/sizeof(char*); i++) {
         char* curr_f = rw_files[i];
         printf("testing R/W for %s\n", curr_f);
-        FILE* fd = fopen(curr_f, "w");
+        FILE* fd = fopen(curr_f, "w+");
 
         uint8_t buf[2];
         uint64_t count = fread(buf, 1, 2, fd);
@@ -34,8 +34,9 @@ void file_test() {
             uint64_t offset = rand64() % 4096;
             uint64_t num_bytes = rand64() % 4096;
 
-            fseek(fd, offset, SEEK_SET);
+            assert(fseek(fd, offset, SEEK_SET) == offset);
             uint64_t written = fwrite(counting, 2, num_bytes, fd);
+            assert(fseek(fd, offset, SEEK_SET) == offset);
             uint64_t read = fread(counting_output, 2, num_bytes, fd);
             if(written != num_bytes || read != num_bytes) {
                 printf("wrote or read a weird number of items?");
@@ -45,7 +46,7 @@ void file_test() {
                 if(counting_output[i] != counting[i]) {
                     printf("read different bytes than were written, when reading %lu bytes at offset %lu+%lu\n", num_bytes, offset, i*2);
                     printf("read %d, expected %d\n", counting_output[i], counting[i]);
-                abort();
+                    abort();
                 }
             }
             memset(counting_output, 69, sizeof(counting_output));//mangle the array

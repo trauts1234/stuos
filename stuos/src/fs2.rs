@@ -1,10 +1,11 @@
 use core::{ffi::CStr, hash::Hash};
 
+use alloc::ffi::CString;
 use thiserror::Error;
 
 use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, scheduling::queue, vfs::mounting::rs_vfs_resolve_mount};
 
-const DEBUG_VFS: bool = true;
+const DEBUG_VFS: bool = false;
 
 #[doc = " Represents an abstract node in the filesystem, which can be a file or directory"]
 #[repr(C)]
@@ -98,6 +99,7 @@ fn directory_lookup(dir: &VNode, name: &str) -> Result<VNode, ()> {
         }
         assert!(count == 1);
         let item_name = unsafe { CStr::from_ptr(dirent_buf.d_name.as_ptr()) };
+        if DEBUG_VFS {println!("in directory lookup searching for {}, found {:?}", name, item_name)};
         if item_name.to_str().unwrap() == name {
             return Ok(vnode_buf)
         }
@@ -120,7 +122,7 @@ pub extern "C" fn vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32)
     ).unwrap();
     let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
     let path = Path::new(path).unwrap();
-    println!("vfs_get on {:?}", path);
+    if DEBUG_VFS {println!("vfs_get on {:?}", path)};
     rs_vfs_get(&cwd_path, path, open_flags.into()).unwrap()
 }
 
@@ -178,7 +180,9 @@ pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNo
         Err(PathWalkErr::LastSegmentFailed { parent, last_segment }) => {
             if open_flags.o_creat {
                 let mode = if open_flags.o_directory {S_IFDIR} else {S_IFREG};
-                let return_value = unsafe { parent.create_inode.unwrap()(parent.id, mode.try_into().unwrap(), last_segment.as_ptr() as *const i8) };
+                //TODO last_segment.as_ptr() doesn't give a pointer to a C string, so stuff breaks. try casting to c string then making pointer
+                let last_segment_cstr = CString::new(last_segment).unwrap();
+                let return_value = unsafe { parent.create_inode.unwrap()(parent.id, mode.try_into().unwrap(), last_segment_cstr.as_ptr() as *const i8) };
                 assert!(return_value == 0);//TODO error handling
                 directory_lookup(&parent, last_segment).unwrap()//ditto
             } else {
@@ -224,6 +228,6 @@ fn walk_path(mount_root: VNode, path: &Path) -> Result<VNode, PathWalkErr<'_>> {
                 }
             })?;
     }
-    println!("successfully found {:?}", curr.id);
+    if DEBUG_VFS {println!("successfully found inode {:?} for path {:?} under mount point {:?}", curr.id, path, mount_root)};
     Ok(curr)
 }

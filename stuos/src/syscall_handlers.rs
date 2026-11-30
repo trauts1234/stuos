@@ -103,12 +103,11 @@ fn syscall_write_fd(mut data: WriteFDData) -> WriteFDData {
 fn syscall_open_file(mut data: OpenFileData) -> OpenFileData {
     let path = unsafe {CStr::from_ptr(data.path)}.to_str().unwrap();
     if DEBUG_SYSCALLS {println!("syscall open file: path: {}", path);};
-    let q = queue();
+    let mut q = queue();
     let cwd = q.current().get_cwd();
     let path = Path::new(path).unwrap();
     let open_flags = OpenOptions::from(data.open_flags);
     let file = OpenFile::new(rs_vfs_get(cwd, path, open_flags).unwrap());
-    let mut q = queue();
     let (fd_number, free_fd) = q.current_mut().find_free_fd(0).unwrap();
     *free_fd = Some(Rc::new(file));
     data.output_file_descriptor_number = fd_number.try_into().unwrap();

@@ -1,4 +1,4 @@
-use core::fmt::Debug;
+use core::{cmp::min, fmt::Debug};
 
 use alloc::{collections::VecDeque, sync::Arc};
 use spin::mutex::Mutex;
@@ -55,7 +55,8 @@ impl FileOperations for PipeReadEnd {
 
         //copy as many bytes as possible
         let destination = destination as *mut u8;
-        let num_read = pipe_data.data.drain(..num_bytes)
+        let amount_to_drain = min(num_bytes, pipe_data.data.len());
+        let num_read = pipe_data.data.drain(..amount_to_drain)
             .enumerate()
             .inspect(|&(i,x)| unsafe { *destination.add(i) = x })
             .count();
