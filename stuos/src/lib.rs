@@ -14,3 +14,4 @@ pub mod kern_std;
 pub mod vfs;
 mod file_operations;
 mod tty;
+pub mod task_queue;

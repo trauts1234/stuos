@@ -1,7 +1,7 @@
 use core::{ffi::c_void, fmt::Display};
-use alloc::rc::Rc;
+use alloc::{collections::VecDeque, rc::Rc};
 use thiserror::Error;
-use crate::{file_operations::{file_operations::FileOperations, stdio::{StdinFileOperations, StdoutFileOperations}}, kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}};
+use crate::{file_operations::{file_operations::FileOperations, stdio::{StdinFileOperations, StdoutFileOperations}}, kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}, task_queue::TaskTemplate};
 
 impl Default for rlimit {
     fn default() -> Self {
@@ -107,6 +107,41 @@ pub struct LoadedProgram {
     pub initial_state: ProcessorState,
 }
 
+impl TaskTemplate<Process> for LoadedProgram {
+    fn spawn_with_parent(self, parent: &Process, parent_id: Pid) -> Process {
+        let parent_data = match &parent.data {
+            ProcessData::Alive(x) => x,
+            ProcessData::Zombie { .. } => panic!("somehow tried to create a child of a zombie process")
+        };
+
+        Process {
+            identity: ProcessIdentity { pgrp: parent.identity.pgrp, ppid: parent_id },
+            data: ProcessData::Alive(AliveProcess {
+                heap_start: self.heap_start,
+                file_descriptors: parent_data.file_descriptors.clone(),
+                page_table_root: self.page_table_root,
+                cwd: parent_data.cwd.clone(),
+                memory_limit: parent_data.memory_limit,
+                threads: VecDeque::from([Thread::new(self.initial_state)]),
+            }),
+        }
+    }
+
+    fn spawn(self) -> Process {
+        Process {
+            identity: ProcessIdentity {pgrp: 1, ppid: 0},
+            data: ProcessData::Alive(AliveProcess {
+                heap_start: self.heap_start,
+                file_descriptors: default_fd(),
+                page_table_root: self.page_table_root,
+                cwd: Path::root(),
+                memory_limit: Default::default(),
+                threads: VecDeque::from([Thread::new(self.initial_state)]),
+            }),
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct ProcessorState {
@@ -184,8 +219,7 @@ pub struct AliveProcess {
     pub heap_start: *mut (),
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
     pub page_table_root: u64,//or usize?
-    //TODO array of these
-    threads: Thread,
+    threads: VecDeque<Thread>,
     //TODO signals
     //must be absolute and resolved
     cwd: Path,
@@ -201,7 +235,7 @@ impl AliveProcess {
             page_table_root: program.page_table_root,
             cwd: self.cwd.clone(),
             memory_limit: self.memory_limit,
-            threads: Thread::new(program.initial_state),
+            threads: VecDeque::from([Thread::new(program.initial_state)]),
         }
     }
 
@@ -237,12 +271,12 @@ impl AliveProcess {
         }
     }
 
-    pub fn curr_thread(&self) -> &Thread {
-        &self.threads
-    }
-    pub fn curr_thread_mut(&mut self) -> &mut Thread {
-        &mut self.threads
-    }
+    // pub fn curr_thread(&self) -> &Thread {
+    //     &self.threads
+    // }
+    // pub fn curr_thread_mut(&mut self) -> &mut Thread {
+    //     &mut self.threads
+    // }
 }
 
 //can I be sure this send is OK? perhaps heap_start should just be usize
@@ -275,45 +309,14 @@ pub struct Process {
 }
 
 impl Process {
-    pub fn create(program: LoadedProgram) -> Self {
-        // Self {
-        //     heap_start: program.heap_start,
-        //     file_descriptors: default_fd(),
-        //     page_table_root: program.page_table_root,
-        //     cwd: Path::root(),
-        //     memory_limit: Default::default(),
-        //     threads: Thread::new(program.initial_state),
-        //     identity: ProcessIdentity {pgrp: 1, ppid: 0},
-        // }
-        Self {
-            identity: ProcessIdentity {pgrp: 1, ppid: 0},
-            data: ProcessData::Alive(AliveProcess {
-                heap_start: program.heap_start,
-                file_descriptors: default_fd(),
-                page_table_root: program.page_table_root,
-                cwd: Path::root(),
-                memory_limit: Default::default(),
-                threads: Thread::new(program.initial_state),
-            }),
-        }
-    }
-    pub fn create_with_parent(program: LoadedProgram, parent: &Self, parent_pid: Pid) -> Self {
+    
 
-        let parent_data = match &parent.data {
-            ProcessData::Alive(x) => x,
-            ProcessData::Zombie { .. } => panic!("somehow tried to create a child of a zombie process")
-        };
-
-        Self {
-            identity: ProcessIdentity { pgrp: parent.identity.pgrp, ppid: parent_pid },
-            data: ProcessData::Alive(AliveProcess {
-                heap_start: program.heap_start,
-                file_descriptors: parent_data.file_descriptors.clone(),
-                page_table_root: program.page_table_root,
-                cwd: parent_data.cwd.clone(),
-                memory_limit: parent_data.memory_limit,
-                threads: Thread::new(program.initial_state),
-            }),
+    pub fn poll2<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
+        match &self.data {
+            ProcessData::Alive(alive_process) => {
+                todo!()
+            },
+            ProcessData::Zombie { exit_code } => PollResult::DoNothing,
         }
     }
 

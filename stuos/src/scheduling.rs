@@ -1,7 +1,4 @@
-use crate::{memory::set_pml4_phys, processes::{LoadedProgram, PollResult, Process, ProcessorState, WaitingState}, rs_uapi::{types::Pid}};
-use alloc::collections::VecDeque;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap;
+use crate::{memory::set_pml4_phys, processes::{LoadedProgram, PollResult, Process, ProcessorState, WaitingState}, rs_uapi::types::Pid, task_queue::TaskQueue};
 use spin::{Mutex, MutexGuard};
 
 unsafe extern "C" {
@@ -9,54 +6,10 @@ unsafe extern "C" {
 }
 
 //the front element is the currently running process
-static PROCESSES_QUEUE: Mutex<ProcessQueue> = Mutex::new(ProcessQueue::new());
+static PROCESSES_QUEUE: Mutex<TaskQueue<Process>> = Mutex::new(TaskQueue::new());
 
-pub fn queue<'a>() -> MutexGuard<'a, ProcessQueue>{
+pub fn queue<'a>() -> MutexGuard<'a, TaskQueue<Process>>{
     PROCESSES_QUEUE.try_lock().unwrap()
-}
-
-pub struct ProcessQueue {
-    processes: HashMap<Pid,Process, FixedState>,
-    order: VecDeque<Pid>,
-    next_free_pid: Pid
-}
-impl ProcessQueue {
-    const fn new() -> Self {
-        Self {
-            processes: HashMap::with_hasher(FixedState::with_seed(69)),
-            order: VecDeque::new(),
-            next_free_pid: 1
-        }
-    }
-
-    pub fn current_pid(&self) -> Pid {
-        self.order[0]
-    }
-    pub fn current(&self) -> &Process {
-        self.processes.get(&self.order[0]).unwrap()
-    }
-    pub fn current_mut(&mut self) -> &mut Process {
-        self.processes.get_mut(&self.order[0]).unwrap()
-    }
-
-    pub fn push(&mut self, program: LoadedProgram) -> Pid {
-
-        let new_proc = match self.order.front() {
-            Some(parent_pid) => Process::create_with_parent(program, self.processes.get(parent_pid).unwrap(), *parent_pid),
-            None => Process::create(program)
-        };
-
-        let new_pid = self.allocate_pid();
-        assert!(self.processes.insert(new_pid, new_proc).is_none());
-        self.order.push_back(new_pid);
-        new_pid
-    }
-
-    fn allocate_pid(&mut self) -> Pid {
-        let res = self.next_free_pid;
-        self.next_free_pid += 1;
-        res
-    }
 }
 
 #[unsafe(no_mangle)]
