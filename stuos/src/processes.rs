@@ -179,79 +179,32 @@ impl Thread {
     }
 }
 
-//can I be sure this send is OK? perhaps heap_start should just be usize
-unsafe impl Send for Process{}
-#[derive(Debug)]
-pub struct Process {
+pub struct AliveProcess {
     /// PAGE_SIZE aligned, represents where the ELF's heap starts - This is only to tell the ELF if they request this information via syscall
     pub heap_start: *mut (),
-
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
-
     pub page_table_root: u64,//or usize?
-
-    pub identity: ProcessIdentity,
-
     //TODO array of these
     threads: Thread,
-
     //TODO signals
-
     //must be absolute and resolved
     cwd: Path,
-
     pub memory_limit: LimitData,
 }
 
-impl Drop for Process {
-    fn drop(&mut self) {
-        //remove page tables
-        unsafe {
-            let pt = get_pml4_phys();
-            set_pml4_phys(self.page_table_root);
-            remove_virtual_addressing();
-            set_pml4_phys(pt);
-        }
-
-        //file descriptors are dropped implicitly
-        // TODO should this happen when they go zombie, not now
-    }
-}
-
-impl Process {
-    pub fn create(program: LoadedProgram) -> Self {
-        Self {
-            heap_start: program.heap_start,
-            file_descriptors: default_fd(),
-            page_table_root: program.page_table_root,
-            cwd: Path::root(),
-            memory_limit: Default::default(),
-            threads: Thread::new(program.initial_state),
-            identity: ProcessIdentity {pgrp: 1, ppid: 0},
-        }
-    }
-    pub fn create_with_parent(program: LoadedProgram, parent: &Self, parent_pid: Pid) -> Self {
-        Process {
-            heap_start: program.heap_start,
-            file_descriptors: parent.file_descriptors.clone(),
-            page_table_root: program.page_table_root,
-            cwd: parent.cwd.clone(),
-            memory_limit: parent.memory_limit,
-            threads: Thread::new(program.initial_state),
-            identity: ProcessIdentity { pgrp: parent.identity.pgrp, ppid: parent_pid }
-        }
-    }
+impl AliveProcess {
     pub fn replace(&mut self, program: LoadedProgram) {
-        *self = Process {
+
+        *self = Self {
             heap_start: program.heap_start,
             file_descriptors: self.file_descriptors.clone(),
             page_table_root: program.page_table_root,
             cwd: self.cwd.clone(),
             memory_limit: self.memory_limit,
             threads: Thread::new(program.initial_state),
-            identity: self.identity
         }
     }
+
     pub fn get_cwd(&self) -> &Path {
         &self.cwd
     }
@@ -290,7 +243,81 @@ impl Process {
     pub fn curr_thread_mut(&mut self) -> &mut Thread {
         &mut self.threads
     }
+}
 
+//can I be sure this send is OK? perhaps heap_start should just be usize
+unsafe impl Send for AliveProcess{}
+
+impl Drop for AliveProcess {
+    fn drop(&mut self) {
+        //remove page tables
+        unsafe {
+            let pt = get_pml4_phys();
+            set_pml4_phys(self.page_table_root);
+            remove_virtual_addressing();
+            set_pml4_phys(pt);
+        }
+
+        //file descriptors are dropped implicitly
+    }
+}
+
+pub enum ProcessData {
+    Alive(AliveProcess),
+    Zombie {
+        exit_code: u8
+    }
+}
+
+pub struct Process {
+    pub identity: ProcessIdentity,
+    pub data: ProcessData
+}
+
+impl Process {
+    pub fn create(program: LoadedProgram) -> Self {
+        // Self {
+        //     heap_start: program.heap_start,
+        //     file_descriptors: default_fd(),
+        //     page_table_root: program.page_table_root,
+        //     cwd: Path::root(),
+        //     memory_limit: Default::default(),
+        //     threads: Thread::new(program.initial_state),
+        //     identity: ProcessIdentity {pgrp: 1, ppid: 0},
+        // }
+        Self {
+            identity: ProcessIdentity {pgrp: 1, ppid: 0},
+            data: ProcessData::Alive(AliveProcess {
+                heap_start: program.heap_start,
+                file_descriptors: default_fd(),
+                page_table_root: program.page_table_root,
+                cwd: Path::root(),
+                memory_limit: Default::default(),
+                threads: Thread::new(program.initial_state),
+            }),
+        }
+    }
+    pub fn create_with_parent(program: LoadedProgram, parent: &Self, parent_pid: Pid) -> Self {
+
+        let parent_data = match &parent.data {
+            ProcessData::Alive(x) => x,
+            ProcessData::Zombie { .. } => panic!("somehow tried to create a child of a zombie process")
+        };
+
+        Self {
+            identity: ProcessIdentity { pgrp: parent.identity.pgrp, ppid: parent_pid },
+            data: ProcessData::Alive(AliveProcess {
+                heap_start: program.heap_start,
+                file_descriptors: parent_data.file_descriptors.clone(),
+                page_table_root: program.page_table_root,
+                cwd: parent_data.cwd.clone(),
+                memory_limit: parent_data.memory_limit,
+                threads: Thread::new(program.initial_state),
+            }),
+        }
+    }
+
+    //TODO I now need to handle cancelled threads, and the new way of storing a zombie process
     pub fn poll<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
         match self.threads.waiting_state {
             None => {
