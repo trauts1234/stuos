@@ -1,4 +1,4 @@
-use alloc::collections::VecDeque;
+use alloc::{boxed::Box, collections::VecDeque};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 
@@ -9,43 +9,85 @@ pub trait TaskTemplate<Task> {
     fn spawn(self) -> Task;
 }
 
-pub struct TaskQueue<Task> 
-{
-    processes: HashMap<Pid,Task, FixedState>,
+pub struct AdvanceContext<'a, Zombie> {
+    pub zombies: hashbrown::hash_map::Iter<'a, i32, Zombie>
+}
+
+pub struct TaskQueue<AliveTask, Zombie> {
+    alive_processes: HashMap<Pid,AliveTask, FixedState>,
+    zombie_processes: HashMap<Pid, Zombie, FixedState>,
+    //only contains alive processes
     order: VecDeque<Pid>,
     next_free_id: Pid
 }
 
-impl<Task> TaskQueue<Task> {
+impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
     pub const fn new() -> Self {
         Self {
-            processes: HashMap::with_hasher(FixedState::with_seed(69)),
+            alive_processes: HashMap::with_hasher(FixedState::with_seed(69)),
+            zombie_processes: HashMap::with_hasher(FixedState::with_seed(69)),
             order: VecDeque::new(),
             next_free_id: 1
         }
     }
 
+    pub fn new_with_one(program: impl TaskTemplate<AliveTask>) -> Self {
+        let mut ans = Self::new();
+        ans.push(program);
+        ans
+    }
+
+    //advances to the next process and returns a reference to it
+    pub fn advance(&mut self) -> (Pid, &mut AliveTask, AdvanceContext<'_, Zombie>) {
+        let old_pid = self.order.pop_front().expect("no processes in process list!");
+        self.order.push_back(old_pid);
+
+        let new_pid = self.order[0];
+        (
+            new_pid,
+            self.alive_processes.get_mut(&new_pid).unwrap(),
+            AdvanceContext {
+                zombies: self.zombie_processes.iter()
+            }
+        )
+    }
+
+    pub fn zombies(&self) -> impl Iterator<Item = (&Pid, &Zombie)> {
+        self.zombie_processes.iter()
+    }
+
     pub fn current_pid(&self) -> Pid {
         self.order[0]
     }
-    pub fn current(&self) -> &Task {
-        self.processes.get(&self.order[0]).unwrap()
+    pub fn current(&self) -> &AliveTask {
+        self.alive_processes.get(&self.order[0]).unwrap()
     }
-    pub fn current_mut(&mut self) -> &mut Task {
-        self.processes.get_mut(&self.order[0]).unwrap()
+    pub fn current_mut(&mut self) -> &mut AliveTask {
+        self.alive_processes.get_mut(&self.order[0]).unwrap()
     }
 
-    pub fn push(&mut self, program: impl TaskTemplate<Task>) -> Pid {
+    pub fn push(&mut self, program: impl TaskTemplate<AliveTask>) -> Pid {
 
         let new_proc = match self.order.front() {
-            Some(parent_pid) => program.spawn_with_parent(self.processes.get(parent_pid).unwrap(), *parent_pid),
+            Some(parent_pid) => program.spawn_with_parent(self.alive_processes.get(parent_pid).unwrap(), *parent_pid),
             None => program.spawn()
         };
 
         let new_pid = self.allocate_pid();
-        assert!(self.processes.insert(new_pid, new_proc).is_none());
+        assert!(self.alive_processes.insert(new_pid, new_proc).is_none());
         self.order.push_back(new_pid);
         new_pid
+    }
+
+    pub fn remove_by_id(&mut self, id_to_remove: Pid) {
+        //TODO assert! we aren't dropping a process whose PML4 is currently being used
+        self.zombie_processes.remove(&id_to_remove).unwrap();
+    }
+
+    pub fn zombify<F: FnOnce(AliveTask) -> Zombie>(&mut self, zombify_function: F) {
+        let alive_pid = self.order.pop_front().unwrap();
+        let alive = self.alive_processes.remove(&alive_pid).unwrap();
+        assert!(self.zombie_processes.insert(alive_pid, zombify_function(alive)).is_none());
     }
 
     fn allocate_pid(&mut self) -> Pid {

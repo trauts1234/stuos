@@ -1,4 +1,4 @@
-use crate::{memory::set_pml4_phys, processes::{LoadedProgram, PollResult, Process, ProcessorState, WaitingState}, rs_uapi::types::Pid, task_queue::TaskQueue};
+use crate::{memory::set_pml4_phys, processes::{AliveProcess, LoadedProgram, PollResult, ProcessorState, WaitingState, ZombieProcess}, rs_uapi::types::Pid, task_queue::TaskQueue};
 use spin::{Mutex, MutexGuard};
 
 unsafe extern "C" {
@@ -6,9 +6,9 @@ unsafe extern "C" {
 }
 
 //the front element is the currently running process
-static PROCESSES_QUEUE: Mutex<TaskQueue<Process>> = Mutex::new(TaskQueue::new());
+static PROCESSES_QUEUE: Mutex<TaskQueue<AliveProcess, ZombieProcess>> = Mutex::new(TaskQueue::new());
 
-pub fn queue<'a>() -> MutexGuard<'a, TaskQueue<Process>>{
+pub fn queue<'a>() -> MutexGuard<'a, TaskQueue<AliveProcess, ZombieProcess>>{
     PROCESSES_QUEUE.try_lock().unwrap()
 }
 
@@ -24,46 +24,37 @@ pub extern "C" fn run_next_task(interrupted_processor_state: *const ProcessorSta
     let mut q = queue();
 
     if !interrupted_processor_state.is_null() {
-        unsafe{q.current_mut().curr_thread_mut().paused_state = *interrupted_processor_state;}
+        q.current_mut().threads.current_mut().paused_state = unsafe{*interrupted_processor_state};
     }
 
     loop {
-        //move the previous process to the back
-        let prev = q.order.pop_front().unwrap();
-        q.order.push_back(prev);
+        let (curr_pid, curr, context) = q.advance();
 
-        let curr = q.current();
-        let curr_pid = q.current_pid();
         unsafe {set_pml4_phys(curr.page_table_root)};
-
-        let children = q.processes.iter()
+        let children = context.zombies
             .filter(|(_, proc)| proc.identity.ppid == curr_pid)
             .map(|(&pid, proc)| (pid, proc));
-        let result = curr.poll(children);
-
-        match result {
+        let request = curr.poll2(children);
+        
+        match request {
             PollResult::DoNothing => {},
             PollResult::StartUserland(processor_state) => unsafe {
                 drop(q);
                 start_userland(&processor_state);
             },
-            PollResult::HandleWaiting { remove_zombie } => {
-                q.current_mut().curr_thread_mut().waiting_state = None;
-                if let Some(pid) = remove_zombie {
-                    q.processes.remove(&pid).unwrap();
-
-                    let (index, _) = q.order.iter().enumerate().find(|(_,x)| **x == pid).unwrap();
-                    q.order.swap_remove_back(index).unwrap();
-                }
-            },
+            PollResult::RemoveZombie { pid } => {
+                curr.threads.current_mut().waiting_state.take();
+                q.remove_by_id(pid);
+            },   
         }
-        
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn set_current_as_zombie(exit_code: u8) {
-    queue().current_mut().curr_thread_mut().waiting_state = Some(WaitingState::AmZombie { exit_code })
+    queue().zombify(
+        |proc| { ZombieProcess { identity: proc.identity, exit_code} }
+    );
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn replace_current_process(program: LoadedProgram) {

@@ -1,11 +1,27 @@
+use crate::{
+    file_operations::{
+        file_operations::FileOperations,
+        stdio::{StdinFileOperations, StdoutFileOperations},
+    },
+    kern_std::path::Path,
+    memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys},
+    rs_uapi::{
+        limits::OPEN_MAX,
+        syscalls::{RLIMIT_DATA, rlim_t, rlimit},
+        types::Pid,
+    },
+    task_queue::{TaskQueue, TaskTemplate},
+};
+use alloc::rc::Rc;
 use core::{ffi::c_void, fmt::Display};
-use alloc::{collections::VecDeque, rc::Rc};
 use thiserror::Error;
-use crate::{file_operations::{file_operations::FileOperations, stdio::{StdinFileOperations, StdoutFileOperations}}, kern_std::path::Path, memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, rs_uapi::{limits::OPEN_MAX, syscalls::{RLIMIT_DATA, rlim_t, rlimit}, types::Pid}, task_queue::TaskTemplate};
 
 impl Default for rlimit {
     fn default() -> Self {
-        Self { rlim_cur: rlim_t::MAX, rlim_max: rlim_t::MAX }
+        Self {
+            rlim_cur: rlim_t::MAX,
+            rlim_max: rlim_t::MAX,
+        }
     }
 }
 
@@ -13,21 +29,22 @@ impl Default for rlimit {
 #[repr(C)]
 pub struct LimitData {
     pub current_value: rlim_t,
-    pub limit: rlimit
+    pub limit: rlimit,
 }
 
-pub enum AllocateLimitResult<S,E> {
+pub enum AllocateLimitResult<S, E> {
     //limit usage was increased, and closure was successful
     Success(S),
     //limit was hit, and closure wasn't run
     AboveLimit,
     //limit left unchanged as closure failed
-    Error(E)
+    Error(E),
 }
 
 impl LimitData {
-    pub fn try_allocate<S,E,F>(&mut self, increase: rlim_t, f: F) -> AllocateLimitResult<S,E>
-    where F: FnOnce() -> Result<S,E>
+    pub fn try_allocate<S, E, F>(&mut self, increase: rlim_t, f: F) -> AllocateLimitResult<S, E>
+    where
+        F: FnOnce() -> Result<S, E>,
     {
         let new_value = self.current_value.checked_add(increase).unwrap();
 
@@ -40,7 +57,7 @@ impl LimitData {
                     self.current_value = new_value;
                     AllocateLimitResult::Success(x)
                 }
-                Err(x) => AllocateLimitResult::Error(x)
+                Err(x) => AllocateLimitResult::Error(x),
             }
         }
     }
@@ -58,7 +75,7 @@ pub enum ChildType {
     WithPgrp(Pid),
     Any,
     PgrpIsMyPgrp,
-    WithPid(Pid)
+    WithPid(Pid),
 }
 impl ChildType {
     //follows the rules from wait() on what to filter based on pid value
@@ -66,8 +83,8 @@ impl ChildType {
         match pid {
             -1 => Self::Any,
             0 => Self::PgrpIsMyPgrp,
-            x@1.. => Self::WithPid(x),
-            x@Pid::MIN..-1 => Self::WithPgrp(x.abs())
+            x @ 1.. => Self::WithPid(x),
+            x @ Pid::MIN..-1 => Self::WithPgrp(x.abs()),
         }
     }
     pub fn is_valid(&self, my_pgrp: Pid, candidate_pid: Pid, candidate_pgrp: Pid) -> bool {
@@ -83,61 +100,51 @@ impl ChildType {
 #[derive(Clone, Copy, Debug)]
 pub enum WaitingState {
     WaitingRead {
-        fd_num: usize,//type?
+        fd_num: usize, //type?
         output_buf: *mut c_void,
         num_bytes: usize,
-        output_num_bytes_ptr: *mut usize
+        output_num_bytes_ptr: *mut usize,
     },
     WaitingChild {
         child_type: ChildType,
         status: *mut i32,
-        options: i32,//?
-        output_pid: *mut i32
+        options: i32, //?
+        output_pid: *mut i32,
     },
-    AmZombie {
-        exit_code: u8
-    }
 }
-
 
 #[repr(C)]
 pub struct LoadedProgram {
     pub heap_start: *mut (),
-    pub page_table_root: u64,//or usize?
+    pub page_table_root: u64, //or usize?
     pub initial_state: ProcessorState,
 }
 
-impl TaskTemplate<Process> for LoadedProgram {
-    fn spawn_with_parent(self, parent: &Process, parent_id: Pid) -> Process {
-        let parent_data = match &parent.data {
-            ProcessData::Alive(x) => x,
-            ProcessData::Zombie { .. } => panic!("somehow tried to create a child of a zombie process")
-        };
-
-        Process {
-            identity: ProcessIdentity { pgrp: parent.identity.pgrp, ppid: parent_id },
-            data: ProcessData::Alive(AliveProcess {
-                heap_start: self.heap_start,
-                file_descriptors: parent_data.file_descriptors.clone(),
-                page_table_root: self.page_table_root,
-                cwd: parent_data.cwd.clone(),
-                memory_limit: parent_data.memory_limit,
-                threads: VecDeque::from([Thread::new(self.initial_state)]),
-            }),
+impl TaskTemplate<AliveProcess> for LoadedProgram {
+    fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
+        AliveProcess {
+            identity: ProcessIdentity {
+                pgrp: parent.identity.pgrp,
+                ppid: parent_id,
+            },
+            heap_start: self.heap_start,
+            file_descriptors: parent.file_descriptors.clone(),
+            page_table_root: self.page_table_root,
+            cwd: parent.cwd.clone(),
+            memory_limit: parent.memory_limit,
+            threads: TaskQueue::new_with_one(ThreadTemplate::new(self.initial_state)),
         }
     }
 
-    fn spawn(self) -> Process {
-        Process {
-            identity: ProcessIdentity {pgrp: 1, ppid: 0},
-            data: ProcessData::Alive(AliveProcess {
-                heap_start: self.heap_start,
-                file_descriptors: default_fd(),
-                page_table_root: self.page_table_root,
-                cwd: Path::root(),
-                memory_limit: Default::default(),
-                threads: VecDeque::from([Thread::new(self.initial_state)]),
-            }),
+    fn spawn(self) -> AliveProcess {
+        AliveProcess {
+            identity: ProcessIdentity { pgrp: 1, ppid: 0 },
+            heap_start: self.heap_start,
+            file_descriptors: default_fd(),
+            page_table_root: self.page_table_root,
+            cwd: Path::root(),
+            memory_limit: Default::default(),
+            threads: TaskQueue::new_with_one(ThreadTemplate::new(self.initial_state)),
         }
     }
 }
@@ -178,48 +185,64 @@ pub struct ProcessIdentity {
 }
 
 pub enum PollResult {
+    //either the poller managed to do the task, or there was nothing to do
     DoNothing,
     StartUserland(ProcessorState),
-    HandleWaiting {
-        remove_zombie: Option<Pid>
-    }
+    RemoveZombie { pid: Pid },
 }
 
 #[derive(Debug, Error)]
 pub struct SetCwdErr(Path);
 impl Display for SetCwdErr {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "path was not absolute and resolved when setting CWD: {:?}", self.0)
+        write!(
+            f,
+            "path was not absolute and resolved when setting CWD: {:?}",
+            self.0
+        )
     }
 }
 
+pub struct CancelledThread {
+    exit_code: u8,
+}
+
 #[derive(Debug)]
-pub enum Thread {
-    Alive {
-        paused_state: ProcessorState,
-    },
-    Waiting {
-        paused_state: ProcessorState,
-        waiting_state: Option<WaitingState>,
-    },
-    Cancelled {
-        exit_code: u8
+pub struct Thread {
+    pub paused_state: ProcessorState,
+    pub waiting_state: Option<WaitingState>,
+}
+
+pub struct ThreadTemplate {
+    processor_state: ProcessorState,
+}
+
+impl ThreadTemplate {
+    pub fn new(processor_state: ProcessorState) -> Self {
+        Self { processor_state }
     }
 }
-impl Thread {
-    fn new(state: ProcessorState) -> Self {
-        Thread::Alive {
-            paused_state: state,
+
+impl TaskTemplate<Thread> for ThreadTemplate {
+    fn spawn_with_parent(self, _parent: &Thread, _parent_id: Pid) -> Thread {
+        self.spawn()
+    }
+
+    fn spawn(self) -> Thread {
+        Thread {
+            paused_state: self.processor_state,
+            waiting_state: None,
         }
     }
 }
 
 pub struct AliveProcess {
+    pub identity: ProcessIdentity,
     /// PAGE_SIZE aligned, represents where the ELF's heap starts - This is only to tell the ELF if they request this information via syscall
     pub heap_start: *mut (),
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
-    pub page_table_root: u64,//or usize?
-    threads: VecDeque<Thread>,
+    pub page_table_root: u64, //or usize?
+    pub threads: TaskQueue<Thread, CancelledThread>,
     //TODO signals
     //must be absolute and resolved
     cwd: Path,
@@ -228,31 +251,34 @@ pub struct AliveProcess {
 
 impl AliveProcess {
     pub fn replace(&mut self, program: LoadedProgram) {
-
         *self = Self {
+            identity: self.identity.clone(),
             heap_start: program.heap_start,
             file_descriptors: self.file_descriptors.clone(),
             page_table_root: program.page_table_root,
             cwd: self.cwd.clone(),
             memory_limit: self.memory_limit,
-            threads: VecDeque::from([Thread::new(program.initial_state)]),
+            threads: TaskQueue::new_with_one(ThreadTemplate::new(program.initial_state)),
         }
     }
 
     pub fn get_cwd(&self) -> &Path {
         &self.cwd
     }
-    pub fn set_cwd(&mut self, cwd: Path) -> Result<(),SetCwdErr> {
+    pub fn set_cwd(&mut self, cwd: Path) -> Result<(), SetCwdErr> {
         if !cwd.resolved() || !cwd.absolute() {
-            return Err(SetCwdErr(cwd))
+            return Err(SetCwdErr(cwd));
         }
         self.cwd = cwd;
         Ok(())
     }
-    pub fn find_free_fd(&mut self, minimum: usize) -> Result<(usize, &mut Option<Rc<dyn FileOperations>>), ()> {
+    pub fn find_free_fd(
+        &mut self,
+        minimum: usize,
+    ) -> Result<(usize, &mut Option<Rc<dyn FileOperations>>), ()> {
         for (i, item) in self.file_descriptors.iter_mut().enumerate() {
             if item.is_none() && i >= minimum {
-                return Ok((i, item))
+                return Ok((i, item));
             }
         }
         Err(())
@@ -261,26 +287,56 @@ impl AliveProcess {
     pub fn rlimit_mut(&mut self, resource: i32) -> &mut LimitData {
         match resource.try_into().unwrap() {
             RLIMIT_DATA => &mut self.memory_limit,
-            x => panic!("invalid resource {}", x)
+            x => panic!("invalid resource {}", x),
         }
     }
     pub fn rlimit(&self, resource: i32) -> &LimitData {
         match resource.try_into().unwrap() {
             RLIMIT_DATA => &self.memory_limit,
-            x => panic!("invalid resource {}", x)
+            x => panic!("invalid resource {}", x),
         }
     }
 
-    // pub fn curr_thread(&self) -> &Thread {
-    //     &self.threads
-    // }
-    // pub fn curr_thread_mut(&mut self) -> &mut Thread {
-    //     &mut self.threads
-    // }
+    pub fn poll2<'a>(&'a mut self, zombie_children: impl Iterator<Item = (Pid, &'a ZombieProcess)>) -> PollResult {
+        let (_, thread, _) = self.threads.advance();
+        match thread.waiting_state {
+            None => PollResult::StartUserland(thread.paused_state.clone()),
+            Some(WaitingState::WaitingChild {child_type, status, options, output_pid}) => {
+                assert!(options == 0); //TODO options
+                //TODO what if I wait for myself
+                for (child_pid, proc) in zombie_children {
+                    if !child_type.is_valid(self.identity.pgrp, child_pid, proc.identity.pgrp) {
+                        continue;
+                    } //only find acceptable children
+                    assert!(!output_pid.is_null());
+                    unsafe {
+                        *output_pid = proc.exit_code.into();
+                    }
+                    if !status.is_null() {
+                        unsafe { *status = proc.exit_code as i32 }
+                    }
+                    return PollResult::RemoveZombie {
+                        pid: child_pid,
+                    };
+                }
+                PollResult::DoNothing
+            }
+            Some(WaitingState::WaitingRead {fd_num, output_buf, num_bytes, output_num_bytes_ptr}) => {
+                //TODO what if someone modifies the fd while I am polling
+                let fop = self.file_descriptors[fd_num].as_ref().unwrap();
+                let result = fop.read_nonblocking(output_buf, num_bytes);
+                if let Some(bytes_read) = result {
+                    unsafe { *output_num_bytes_ptr = bytes_read.try_into().unwrap() }
+                    self.threads.current_mut().waiting_state.take();
+                }
+                PollResult::DoNothing
+            }
+        }
+    }
 }
 
 //can I be sure this send is OK? perhaps heap_start should just be usize
-unsafe impl Send for AliveProcess{}
+unsafe impl Send for AliveProcess {}
 
 impl Drop for AliveProcess {
     fn drop(&mut self) {
@@ -296,75 +352,67 @@ impl Drop for AliveProcess {
     }
 }
 
-pub enum ProcessData {
-    Alive(AliveProcess),
-    Zombie {
-        exit_code: u8
-    }
-}
-
-pub struct Process {
+pub struct ZombieProcess {
     pub identity: ProcessIdentity,
-    pub data: ProcessData
+    pub exit_code: u8,
 }
 
-impl Process {
-    
+// impl Process {
 
-    pub fn poll2<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
-        match &self.data {
-            ProcessData::Alive(alive_process) => {
-                todo!()
-            },
-            ProcessData::Zombie { exit_code } => PollResult::DoNothing,
-        }
-    }
+//     pub fn poll2<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
+//         match &self.data {
+//             ProcessData::Alive(alive_process) => {
+//                 todo!()
+//             },
+//             ProcessData::Zombie { exit_code } => PollResult::DoNothing,
+//         }
+//     }
 
-    //TODO I now need to handle cancelled threads, and the new way of storing a zombie process
-    pub fn poll<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
-        match self.threads.waiting_state {
-            None => {
-                PollResult::StartUserland(self.threads.paused_state)
-            },
-            Some(WaitingState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr }) => {
-                let fop = self.file_descriptors[fd_num].as_ref().unwrap();
-                let result = fop.read_nonblocking(output_buf, num_bytes);
-                if let Some(bytes_read) = result {
-                    unsafe {*output_num_bytes_ptr = bytes_read.try_into().unwrap()}
-                    PollResult::HandleWaiting { remove_zombie: None }
-                } else {
-                    PollResult::DoNothing
-                }
-            }
-            Some(WaitingState::WaitingChild {child_type, status, options, output_pid }) => {
-                assert!(options == 0);//TODO options
-                //TODO what if I wait for myself
-                for (child_pid, proc) in children {
-                    if !child_type.is_valid(self.identity.pgrp, child_pid, proc.identity.pgrp) {continue;}//only find acceptable children
-                    if let Some(WaitingState::AmZombie { exit_code }) = proc.threads.waiting_state {
-                        assert!(!output_pid.is_null());
-                        unsafe {*output_pid = exit_code.into();}
-                        if !status.is_null() {
-                            unsafe {*status = exit_code as i32}
-                        }
-                        return PollResult::HandleWaiting { remove_zombie: Some(child_pid) };
-                    }
-                }
-                PollResult::DoNothing
-            }
-            Some(WaitingState::AmZombie { .. }) => {PollResult::DoNothing}
-        }
-    }
-}
+//TODO I now need to handle cancelled threads, and the new way of storing a zombie process
+// pub fn poll<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
+//     match self.threads.waiting_state {
+//         None => {
+//             PollResult::StartUserland(self.threads.paused_state)
+//         },
+//         Some(WaitingState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr }) => {
+//             let fop = self.file_descriptors[fd_num].as_ref().unwrap();
+//             let result = fop.read_nonblocking(output_buf, num_bytes);
+//             if let Some(bytes_read) = result {
+//                 unsafe {*output_num_bytes_ptr = bytes_read.try_into().unwrap()}
+//                 PollResult::HandleWaiting { remove_zombie: None }
+//             } else {
+//                 PollResult::DoNothing
+//             }
+//         }
+//         Some(WaitingState::WaitingChild {child_type, status, options, output_pid }) => {
+//             assert!(options == 0);//TODO options
+//             //TODO what if I wait for myself
+//             for (child_pid, proc) in children {
+//                 if !child_type.is_valid(self.identity.pgrp, child_pid, proc.identity.pgrp) {continue;}//only find acceptable children
+//                 if let Some(WaitingState::AmZombie { exit_code }) = proc.threads.waiting_state {
+//                     assert!(!output_pid.is_null());
+//                     unsafe {*output_pid = exit_code.into();}
+//                     if !status.is_null() {
+//                         unsafe {*status = exit_code as i32}
+//                     }
+//                     return PollResult::HandleWaiting { remove_zombie: Some(child_pid) };
+//                 }
+//             }
+//             PollResult::DoNothing
+//         }
+//         Some(WaitingState::AmZombie { .. }) => {PollResult::DoNothing}
+//     }
+// }
+// }
 
 fn default_fd() -> [Option<Rc<dyn FileOperations>>; OPEN_MAX] {
     let mut result: [Option<Rc<dyn FileOperations>>; OPEN_MAX] = [const { None }; OPEN_MAX];
     //stdin
-    result[0] = Some(Rc::new(StdinFileOperations{}));
+    result[0] = Some(Rc::new(StdinFileOperations {}));
     //stdout
-    result[1] = Some(Rc::new(StdoutFileOperations{}));
+    result[1] = Some(Rc::new(StdoutFileOperations {}));
     //stderr
-    result[2] = Some(Rc::new(StdoutFileOperations{}));
+    result[2] = Some(Rc::new(StdoutFileOperations {}));
 
     result
 }
