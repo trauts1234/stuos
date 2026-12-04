@@ -9,7 +9,6 @@ mod syscall_handlers;
 #[allow(dead_code, nonstandard_style)]
 pub mod memory;
 pub mod apic;
-pub mod fs2;
 pub mod kern_std;
 pub mod vfs;
 mod file_operations;
