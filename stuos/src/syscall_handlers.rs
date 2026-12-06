@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::write_volatile};
 use alloc::{ffi::CString, rc::Rc, string::ToString};
-use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, vfs::fs2::{OpenOptions, rs_vfs_get}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}};
+use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PThreadCreateData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}, vfs::fs2::{OpenOptions, rs_vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -55,6 +55,7 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         SETRLIMIT_SYSCALL => run_rs(syscall_setrlimit, data),
         GETRLIMIT_SYSCALL => run_rs(syscall_getrlimit, data),
         YIELD_SYSCALL => unsafe {syscall_yield(data, &raw const processor_state)},
+        PTHREAD_CREATE_SYSCALL => run_rs(syscall_pthread_create, data),
 
         x => panic!("invalid syscall {}", x)
     }
@@ -287,4 +288,33 @@ fn syscall_getrlimit(mut data: GetRLimitData) -> GetRLimitData {
     data.limit = queue().current().rlimit(data.resource).limit;
 
     data
+}
+
+fn syscall_pthread_create(mut data: PThreadCreateData) -> PThreadCreateData {
+    if DEBUG_SYSCALLS {println!("syscall pthread_create: {:?}", data)}
+
+    let stack = todo!();
+    let processor_state = ProcessorState {
+        r15: todo!(),
+        r14: todo!(),
+        r13: todo!(),
+        r12: todo!(),
+        r11: todo!(),
+        r10: todo!(),
+        r9: todo!(),
+        r8: todo!(),
+        rsi: todo!(),
+        rdi: todo!(),
+        rbp: stack,
+        rdx: todo!(),
+        rcx: todo!(),
+        rbx: todo!(),
+        rax: todo!(),
+        rip: data.start_routine.unwrap() as u64,
+        cs: todo!(),
+        rflags: todo!(),
+        rsp: stack,
+        ss: todo!(),
+    };
+    todo!()
 }

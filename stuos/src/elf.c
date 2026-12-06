@@ -8,6 +8,7 @@
 #include "scheduling.h"
 #include <uapi/stdbool.h>
 #include <uapi/stddef.h>
+#include "virtual_range_tracker.h"
 
 struct __attribute__((__packed__)) ElfFile {
     uint8_t file_header[4];//should be 0x7f, E, L, F
@@ -40,17 +41,6 @@ struct ElfProgramHeader {
     uint64_t p_filesz;//how much data to read from the file
     uint64_t p_memsz;// >= p_filesz, size of segment in memory (remainder after p_filesz is zeroed)
     uint64_t required_alignment;//request an alignment of n bytes (0 and 1 mean no alignment)
-};
-
-/// @brief Linked list node, storing data about a free memory region
-/// This is used when setting up an ELF, to work out which regions of virtual userland memory are free
-struct VirtualMemoryRegion {
-    bool is_free;
-    /// Must point to the start of a page
-    void* start_addr;
-    /// Must point to the start of a page
-    void* end_addr;//exclusive
-    struct VirtualMemoryRegion* next;
 };
 
 /// Allocates addresses from page_start up to but not including page_end for the elf
@@ -208,13 +198,13 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*co
     uint64_t new_cr3 = generate_clean_virtual_addressing();
     set_pml4_phys(new_cr3);
 
-    struct VirtualMemoryRegion* virtual_memory_tracker_head;
+    struct MemoryMapTracker *virtual_memory_tracker = memory_map_tracker_new();
 
-    virtual_memory_tracker_head = malloc(sizeof(struct VirtualMemoryRegion));
-    virtual_memory_tracker_head->start_addr = (void*)PAGE_SIZE;//skip first page
-    virtual_memory_tracker_head->end_addr = (void*)0x00007FFFFFFFFFFF;//lower cannonical half
-    virtual_memory_tracker_head->next = NULL;
-    virtual_memory_tracker_head->is_free = true;
+    // virtual_memory_tracker_head = malloc(sizeof(struct VirtualMemoryRegion));
+    // virtual_memory_tracker_head->start_addr = (void*)PAGE_SIZE;//skip first page
+    // virtual_memory_tracker_head->end_addr = (void*)0x00007FFFFFFFFFFF;//lower cannonical half
+    // virtual_memory_tracker_head->next = NULL;
+    // virtual_memory_tracker_head->is_free = true;
 
     //read the program headers from disk
     uint64_t headers_num_bytes = header.program_header_table_num_entries * header.program_header_table_entry_size;
@@ -282,6 +272,7 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*co
     return (struct LoadedProgram) {
         .heap_start = heap_virt_base,
         .page_table_root = new_cr3,
+        //TODO DRY on the constructors in rust:
         .initial_state = {
             .rip=header.entry_offset,
             .rbp=(uint64_t)stack_start,

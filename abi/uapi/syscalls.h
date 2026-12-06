@@ -8,6 +8,7 @@
 #include "fcntl.h"
 #include "termios.h"
 #include "types.h"
+#include "pthread.h"
 
 extern void do_syscall(void* data, uint64_t syscall_number);
 
@@ -195,5 +196,13 @@ struct GetRLimitData {
 };
 
 static const uint64_t YIELD_SYSCALL = 35;
+
+//TODO implement kernel side
+static const uint64_t PTHREAD_CREATE_SYSCALL = 36;
+struct PThreadCreateData {
+    pthread_t tid_out;
+    void *(*start_routine)(void*);
+    void *arg;
+};
 
 #endif

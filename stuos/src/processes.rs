@@ -177,6 +177,27 @@ pub struct ProcessorState {
     pub ss: u64,
 }
 
+impl ProcessorState {
+    /// Creates an initial userland processor state to start a sysv ABI function
+    pub fn init_for_userland(rip: u64, stack_start: u64, integer_args: [u64; 6]) -> Self {
+        Self {
+            rdi: integer_args[0],
+            rsi: integer_args[1],
+            rdx: integer_args[2],
+            rcx: integer_args[3],
+            r8: integer_args[4],
+            r9: integer_args[5],
+            rbp: stack_start,
+            rsp: stack_start,
+            rip,
+            cs: 0x1B,
+            rflags: 0x202,
+            ss: 0x23,
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ProcessIdentity {
     // pub pid: Pid,
@@ -195,11 +216,7 @@ pub enum PollResult {
 pub struct SetCwdErr(Path);
 impl Display for SetCwdErr {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "path was not absolute and resolved when setting CWD: {:?}",
-            self.0
-        )
+        write!(f, "path was not absolute and resolved when setting CWD: {:?}", self.0)
     }
 }
 
