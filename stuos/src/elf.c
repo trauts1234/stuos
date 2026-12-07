@@ -8,6 +8,7 @@
 #include "scheduling.h"
 #include <uapi/stdbool.h>
 #include <uapi/stddef.h>
+#include "processes.h"
 #include "virtual_range_tracker.h"
 
 struct __attribute__((__packed__)) ElfFile {
@@ -43,78 +44,12 @@ struct ElfProgramHeader {
     uint64_t required_alignment;//request an alignment of n bytes (0 and 1 mean no alignment)
 };
 
-/// Allocates addresses from page_start up to but not including page_end for the elf
-static void allocate_virtual_range(struct VirtualMemoryRegion* virtual_memory_tracker_head, void* page_start, void* page_end, bool can_execute) {
-    if((size_t)page_start & PAGE_MASK || (size_t)page_end & PAGE_MASK) {HCF}//not page-aligned
-
-    struct VirtualMemoryRegion* curr = virtual_memory_tracker_head;
-    while (!(curr->start_addr <= page_start && page_end <= curr->end_addr))
-    {
-        if(curr->next == NULL) {HCF}
-        if(curr->is_free && curr->next->is_free) {
-            HCF //this should never happen as I never free any virtual ranges
-        }
-        curr = curr->next;
-    }
-
-    if(!curr->is_free) {HCF}//tried to allocate an already-allocated region
-    //now I have the segment that wraps round the entire range that needs allocating
-    // I am replacing a -> curr -> z with:
-    // a -> curr -> allocated_region -> next_free -> z
-
-    struct VirtualMemoryRegion* allocated_region = malloc(sizeof(struct VirtualMemoryRegion));
-    struct VirtualMemoryRegion* next_free = malloc(sizeof(struct VirtualMemoryRegion));
-    //the next free region after the allocated region is from the end of the allocated region to the segment we are replacing's end
-    next_free->is_free = true;
-    next_free->start_addr = page_end;
-    next_free->end_addr = curr->end_addr;
-    next_free->next = curr->next;
-    //allocated region is self-explanatory
-    allocated_region->is_free = false;
-    allocated_region->start_addr = page_start;
-    allocated_region->end_addr = page_end;
-    allocated_region->next = next_free;//point to the free region after
-    //point curr to the allocated region
-    curr->next = allocated_region;
-    curr->end_addr = page_start;//stop before the allocated segment
-
-    //allocate the physical memory and make the virtual addresses that I just marked as free point to the memory
-    for(void* page_ptr = page_start; page_ptr < page_end; page_ptr += PAGE_SIZE) {
-        allocate_ram_page(page_ptr, can_execute);//also zeroes the page
-    }
-}
-
-/// @brief finds a contiguous region of virtual memory addresses
-/// @param size_bytes how much contiguous virtual addressing you need
-/// @return pointer to the start of the range (but doesn't allocate anything)
-static void* find_contiguous_virtual_range(struct VirtualMemoryRegion* virtual_memory_tracker_head, size_t size_bytes) {
-    struct VirtualMemoryRegion* curr = virtual_memory_tracker_head;
-    while(1) {
-        assert(curr->end_addr >= curr->start_addr);//so that signed->unsigned cast is OK
-        if(curr->is_free && (uint64_t)(curr->end_addr - curr->start_addr) >= size_bytes) {
-            return curr->start_addr;//found a good memory region
-        }
-
-        if (curr->next == NULL) return NULL;//out of virtual addresses
-
-        if(curr->end_addr == curr->next->start_addr && curr->is_free && curr->next->is_free) {
-            //two contiguous memory regions!
-            //merge them!
-            curr->end_addr = curr->next->end_addr;//update curr to talk about the combined free region
-            free(curr->next);
-            curr->next = curr->next->next;
-            continue;//try again
-        }
-        curr = curr->next;//try next region
-    }
-}
-
 /// Allocates in userspace the array and strings for all args, setting output_argv accordingly
 ///
 ///Can also be used to set up environment variables, since they follow the same structure
 ///
 /// returns the number of args (argc)
-static uint64_t setup_args_for_new_process(struct VirtualMemoryRegion* virtual_memory_tracker_head, char*const *argv, char*** output_allocated_argv) {
+static uint64_t setup_args_for_new_process(LowerHalfMemoryMapBuilder* virtual_memory_tracker, char*const *argv, char*** output_allocated_argv) {
 
     //count args, and work out how much memory is required
     uint64_t argc;
@@ -128,9 +63,7 @@ static uint64_t setup_args_for_new_process(struct VirtualMemoryRegion* virtual_m
 
     num_bytes_for_args_and_argc = (num_bytes_for_args_and_argc + PAGE_SIZE-1) & ~PAGE_MASK;//round up
 
-    void* args_data_start = find_contiguous_virtual_range(virtual_memory_tracker_head, num_bytes_for_args_and_argc);
-    void* args_data_end = args_data_start + num_bytes_for_args_and_argc;
-    allocate_virtual_range(virtual_memory_tracker_head, args_data_start, args_data_end, false);
+    void* args_data_start = memory_map_builder_map_ram_anywhere(virtual_memory_tracker, num_bytes_for_args_and_argc);
 
     *output_allocated_argv = args_data_start;//array of char pointers is at the start
     // *output_argc = argc;
@@ -195,22 +128,12 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*co
 
     //generate a new page table
     uint64_t prev_cr3 = get_pml4_phys();
-    uint64_t new_cr3 = generate_clean_virtual_addressing();
-    set_pml4_phys(new_cr3);
-
-    struct MemoryMapTracker *virtual_memory_tracker = memory_map_tracker_new();
-
-    // virtual_memory_tracker_head = malloc(sizeof(struct VirtualMemoryRegion));
-    // virtual_memory_tracker_head->start_addr = (void*)PAGE_SIZE;//skip first page
-    // virtual_memory_tracker_head->end_addr = (void*)0x00007FFFFFFFFFFF;//lower cannonical half
-    // virtual_memory_tracker_head->next = NULL;
-    // virtual_memory_tracker_head->is_free = true;
+    LowerHalfMemoryMapBuilder *virtual_memory_tracker = memory_map_builder_new();
 
     //read the program headers from disk
     uint64_t headers_num_bytes = header.program_header_table_num_entries * header.program_header_table_entry_size;
     struct ElfProgramHeader* prog_headers = malloc(headers_num_bytes);
     if(exe.read_file(exe.id, header.program_header_table_offset, (uint8_t*)prog_headers, headers_num_bytes) != headers_num_bytes) {HCF}
-
     for(size_t i=0; i<header.program_header_table_num_entries; i++) {
         const struct ElfProgramHeader curr_header = prog_headers[i];//get the i'th program header
 
@@ -222,9 +145,9 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*co
             assert(curr_header.p_memsz == curr_header.p_filesz);
             //fallthrough
             case 1://load segment
-            void* page_alloc_start = (void*)(curr_header.p_vaddr & ~PAGE_MASK);//find the page containing p_vaddr
-            void* page_alloc_end = (void*)((curr_header.p_vaddr + curr_header.p_memsz + PAGE_SIZE-1) & ~PAGE_MASK);//round page up to find which is the first free page after the allocated region
-            allocate_virtual_range(virtual_memory_tracker_head, page_alloc_start, page_alloc_end, curr_header.flags & 0b1);
+            size_t page_alloc_start = curr_header.p_vaddr & ~PAGE_MASK;//find the page containing p_vaddr
+            size_t page_alloc_length = (curr_header.p_memsz + curr_header.p_vaddr - page_alloc_start + PAGE_SIZE-1) & ~PAGE_MASK;
+            memory_map_builder_map_ram_to(virtual_memory_tracker, page_alloc_start, page_alloc_length, curr_header.flags & 0b1);
             uint64_t read = exe.read_file(exe.id, curr_header.p_offset, (uint8_t*)curr_header.p_vaddr, curr_header.p_filesz);//copy data from file
             if(read != curr_header.p_filesz) HCF
             //zero the remaining data
@@ -246,43 +169,17 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*co
     }
     free(prog_headers);
 
-    const size_t STACK_SIZE = 16 * PAGE_SIZE;//must be a multiple of PAGE_SIZE otherwise allocating a range will fail
-    void* stack_virt_base = find_contiguous_virtual_range(virtual_memory_tracker_head, STACK_SIZE);
-    allocate_virtual_range(virtual_memory_tracker_head, stack_virt_base, stack_virt_base + STACK_SIZE, false);
-    void* stack_start = stack_virt_base + STACK_SIZE;//start stack at high address
-
     char** argv_in_userspace;
-    uint64_t argc = setup_args_for_new_process(virtual_memory_tracker_head, argv, &argv_in_userspace);
+    uint64_t argc = setup_args_for_new_process(virtual_memory_tracker, argv, &argv_in_userspace);
     char** envp_in_userspace;
-    setup_args_for_new_process(virtual_memory_tracker_head, envp, &envp_in_userspace);
-
-    void* heap_virt_base = find_contiguous_virtual_range(virtual_memory_tracker_head, ram_size_bytes());
-
-    //free the linked list of information
-    struct VirtualMemoryRegion* ptr = virtual_memory_tracker_head;
-    while (ptr) {
-        struct VirtualMemoryRegion *next = ptr->next;
-        free(ptr);
-        ptr = next;
-    }
+    setup_args_for_new_process(virtual_memory_tracker, envp, &envp_in_userspace);
 
     //reset the page table pointer
     set_pml4_phys(prev_cr3);//reset
 
     return (struct LoadedProgram) {
-        .heap_start = heap_virt_base,
-        .page_table_root = new_cr3,
-        //TODO DRY on the constructors in rust:
-        .initial_state = {
-            .rip=header.entry_offset,
-            .rbp=(uint64_t)stack_start,
-            .rsp=(uint64_t)stack_start,
-            .rsi=(uint64_t)argv_in_userspace,//argc pointer
-            .rdi=argc,//argv value
-            .rdx=(uint64_t)envp_in_userspace,//envp pointer
-            .cs=0x1B,
-            .ss=0x23,
-            .rflags=0x202,
-        }
+        .memory_map_builder = virtual_memory_tracker,
+        .rip = header.entry_offset,
+        .integer_args = {argc, (uint64_t)argv_in_userspace, (uint64_t)envp_in_userspace}
     };
 }

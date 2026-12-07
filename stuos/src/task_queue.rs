@@ -1,12 +1,24 @@
-use alloc::{boxed::Box, collections::VecDeque};
+use alloc::collections::VecDeque;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 
 use crate::rs_uapi::types::Pid;
 
+//TODO should this be split into InitTask and ChildTask ??
 pub trait TaskTemplate<Task> {
     fn spawn_with_parent(self, parent: &Task, parent_id: Pid) -> Task;
     fn spawn(self) -> Task;
+}
+
+//any T is a template for itself
+impl<T> TaskTemplate<T> for T {
+    fn spawn_with_parent(self, _parent: &T, _parent_id: Pid) -> T {
+        self.spawn()
+    }
+
+    fn spawn(self) -> T {
+        self
+    }
 }
 
 pub struct AdvanceContext<'a, Zombie> {

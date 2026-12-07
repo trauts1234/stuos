@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::write_volatile};
 use alloc::{ffi::CString, rc::Rc, string::ToString};
-use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AllocateLimitResult, ChildType, LoadedProgram, ProcessorState, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PThreadCreateData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}, vfs::fs2::{OpenOptions, rs_vfs_get}};
+use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::{allocate_ram_page, clone_virtual_addressing, set_pml4_phys}, println, processes::{AliveProcess, AllocateLimitResult, ChildType, ForkedProgram, LoadedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PThreadCreateData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}, vfs::fs2::{OpenOptions, rs_vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -88,7 +88,7 @@ fn syscall_request_page(data: RequestPageData) -> RequestPageData {
 fn syscall_get_heap_start(_: GetHeapStartData) -> GetHeapStartData {
     if DEBUG_SYSCALLS {println!("syscall get heap start:");}
     GetHeapStartData {
-        output: queue().current().heap_start.cast()
+        output: queue().current().memory_map.get_heap_start().cast()
     }
 }
 
@@ -147,24 +147,34 @@ fn syscall_close_fd(data: CloseFDData) -> CloseFDData {
     data
 }
 
-fn syscall_fork(data: ForkData, parent_state: ProcessorState) -> ForkData {
+fn syscall_fork(data: ForkData, current_state: ProcessorState) -> ForkData {
     if DEBUG_SYSCALLS {println!("syscall fork:");}
     let mut q = queue();
-    let child_page_table = unsafe {clone_virtual_addressing(q.current().page_table_root)};
+    let curr = q.current();
 
-    let child = LoadedProgram {
-        heap_start: q.current().heap_start,
-        page_table_root: child_page_table,
-        initial_state: parent_state,
+    //now here's a mad bit - data.pid is a userspace pointer, so changing CR3 will cause the same pointer to point to a different page
+    let new_memory_map = curr.memory_map.clone();
+    unsafe {
+        new_memory_map.activate();
+        write_volatile(data.pid, 0);//give child 0
+    }
+
+    let child = ForkedProgram {
+        file_descriptors: curr.file_descriptors.clone(),
+        calling_thread: Thread {
+            paused_state: current_state,
+            waiting_state: None,
+        },
+        cwd: curr.get_cwd().clone(),
+        memory_limit: curr.memory_limit,
+        memory_map: new_memory_map,
     };
 
     let child_pid = q.push(child);
 
-    //now here's a mad bit - data.pid is a userspace pointer, so changing CR3 will cause the same pointer to point to a different page
+    //now write the pid back to the original process
     unsafe {
-        set_pml4_phys(child_page_table);
-        write_volatile(data.pid, 0);//give child 0
-        set_pml4_phys(q.current().page_table_root);
+        queue().current().memory_map.activate();
         write_volatile(data.pid, child_pid);// pass the child's PID to the parent
     }
 

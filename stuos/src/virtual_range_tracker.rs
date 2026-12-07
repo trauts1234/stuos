@@ -1,46 +1,85 @@
+use core::ffi::c_void;
+
 use alloc::{boxed::Box, collections::BTreeMap};
 
-use crate::rs_uapi::page_size::PAGE_SIZE;
+use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, println, rs_uapi::page_size::{LOWER_HALF, PAGE_SIZE}};
 
-pub struct MemoryMapTracker {
-    // maps range start -> is free
-    internal: BTreeMap<usize, bool>,
+const STACK_SIZE: usize = PAGE_SIZE * 16;
+
+#[derive(Debug)]
+pub struct LowerHalfMemoryMapBuilder {
+    range_tracker: BTreeMap<usize, bool>,
+    cr3: u64
 }
 
-impl MemoryMapTracker {
+impl LowerHalfMemoryMapBuilder {
+    //Replaces the address space with a blank one, as represented by Self
     pub fn new() -> Self {
         let mut ans = Self {
-            internal: BTreeMap::new()
+            range_tracker: BTreeMap::new(),
+            cr3: unsafe { generate_clean_virtual_addressing() }
         };
-        ans.internal.insert(0, false);
-        ans.internal.insert(PAGE_SIZE, true);
+        //pretend first page is already allocated
+        ans.range_tracker.insert(0, false);
+        ans.range_tracker.insert(PAGE_SIZE, true);
+        unsafe { set_pml4_phys(ans.cr3) };
         ans
     }
 
-    pub fn try_allocate_at(&mut self, start: usize, length: usize) -> bool {
+    //reserves and maps physical pages to the requested region of virtual memory
+    pub fn map_ram_to(&mut self, start: usize, length: usize, can_execute: bool) {
         assert!(start % PAGE_SIZE == 0);
         assert!(length % PAGE_SIZE == 0);
+        assert!(start < LOWER_HALF);
+
+        let end = start.checked_add(length).unwrap();
+        assert!(end <= LOWER_HALF);
         
         //this finds the range that should encapsulate the requested range
-        let (important_start, important_is_free) = self.internal.range(0..(start+length)).next_back().unwrap();
+        let (important_start, important_is_free) = self.range_tracker.range(0..end).next_back().unwrap();
 
-        if !important_is_free || *important_start > start {
-            return false;
-        }
+        assert!(*important_is_free && *important_start <= start);
 
         //insert a used and free region
-        assert!(self.internal.insert(start, false).is_none());
-        assert!(self.internal.insert(start+length, true).is_none());
-        
-        true
+        if *important_start == start {
+            //used region is exactly at the start of an empty region
+            *self.range_tracker.get_mut(&start).unwrap() = false;
+        } else {
+            //new region is in the middle of an empty region 
+            assert!(self.range_tracker.insert(start, false).is_none());
+        }
+        assert!(self.range_tracker.insert(end, true).is_none());
+
+        unsafe { allocate_ram_pages(start as *mut c_void, length/PAGE_SIZE, can_execute) };
     }
 
-    pub fn allocate_anywhere(&mut self, length: usize) -> usize {
+    pub fn map_ram_anywhere(&mut self, length: usize) -> *mut c_void {
+        assert!(length % PAGE_SIZE == 0);
+        let offset = self.reserve_region_dont_allocate(length);
+        unsafe { allocate_ram_pages(offset.cast(), length / PAGE_SIZE, false) };
+        return offset.cast();
+    }
+
+    pub fn build(mut self) -> LowerHalfMemoryMap {
+        let ram_size = unsafe { ram_size_bytes() };
+        let heap_start = self.reserve_region_dont_allocate(ram_size as usize);
+
+        LowerHalfMemoryMap {
+            range_tracker: self.range_tracker,
+            heap_start,
+            brk: heap_start,
+            cr3: self.cr3,
+        }
+    }
+
+    //marks a region as allocated without mapping physical pages to it
+    fn reserve_region_dont_allocate(&mut self, length: usize) -> *mut () {
         assert!(length % PAGE_SIZE == 0);
 
-        let mut it = self.internal.iter_mut().peekable();
+        let mut it = self.range_tracker.iter_mut().peekable();
         while let Some((&offset, is_free)) = it.next() {
             let expected_end_of_region = offset.checked_add(length).expect("ran out of 64 bit address space???");
+            assert!(expected_end_of_region <= LOWER_HALF);
             if 
                 *is_free && 
                 it.peek().is_none_or(|(next_offset, _)|**next_offset >= expected_end_of_region)
@@ -48,12 +87,105 @@ impl MemoryMapTracker {
                 //allocate it!
                 *is_free = false;
                 drop(it);
-                self.internal.insert(expected_end_of_region, true);
+                self.range_tracker.insert(expected_end_of_region, true);
+                return offset as *mut ();
+            }
+        }
+
+        unreachable!()
+    }
+}
+
+#[derive(Debug)]
+pub struct LowerHalfMemoryMap {
+    // maps start of a range -> is free
+    range_tracker: BTreeMap<usize, bool>,
+    //where the heap starts
+    heap_start: *mut (),
+    //where the current heap end is (points into the first unallocated page)
+    brk: *mut (),
+    cr3: u64,
+}
+
+impl Drop for LowerHalfMemoryMap {
+    fn drop(&mut self) {
+        unsafe {
+            let prev_cr3 = self.activate();
+            remove_virtual_addressing();
+            set_pml4_phys(prev_cr3);
+        }
+    }
+}
+
+impl Clone for LowerHalfMemoryMap {
+    fn clone(&self) -> Self {
+        let new_cr3 = unsafe { clone_virtual_addressing(self.cr3) };
+
+        Self {
+            range_tracker: self.range_tracker.clone(),
+            heap_start: self.heap_start,
+            brk: self.brk,
+            cr3: new_cr3,
+        }
+    }
+}
+
+impl LowerHalfMemoryMap {
+
+    ///applies the current address space
+    ///
+    ///Returns: the previous cr3 value
+    pub fn activate(&self) -> u64 {
+        unsafe {
+            let prev_cr3 = get_pml4_phys();
+            set_pml4_phys(self.cr3);
+
+            prev_cr3
+        }
+    }
+
+    //allocate a no-execute page anywhere where there is room and return a 
+    pub fn allocate_anywhere(&mut self, length: usize) -> *mut () {
+        assert!(length % PAGE_SIZE == 0);
+
+        let mut it = self.range_tracker.iter_mut().peekable();
+        while let Some((&offset, is_free)) = it.next() {
+            let expected_end_of_region = offset.checked_add(length).expect("ran out of 64 bit address space???");
+            assert!(expected_end_of_region <= LOWER_HALF);
+            if 
+                *is_free && 
+                it.peek().is_none_or(|(next_offset, _)|**next_offset >= expected_end_of_region)
+            {
+                //allocate it!
+                *is_free = false;
+                drop(it);
+                self.range_tracker.insert(expected_end_of_region, true);
+
+                let offset = offset as *mut ();
+                unsafe {
+                    let prev_cr3 = self.activate(); 
+                    allocate_ram_pages(offset.cast(), length / PAGE_SIZE, false);
+                    set_pml4_phys(prev_cr3);
+                };
+
                 return offset;
             }
         }
 
         unreachable!()
+    }
+
+    //todo brk/sbrk instead of this
+    pub fn get_heap_start(&self) -> *mut () {
+        self.heap_start
+    }
+
+    ///TODO how do I free the stack after?
+    ///
+    ///Returns a pointer to the high address (bottom of the stack)
+    pub fn allocate_stack(&mut self) -> *mut () {
+        let ans = unsafe{ self.allocate_anywhere(STACK_SIZE).byte_add(STACK_SIZE) };
+        ans
     }
 }
 
@@ -62,63 +194,33 @@ impl MemoryMapTracker {
 // -------------------------------------------------------------------------
 
 /// Creates a new tracker.
+/// changes the address space to a new clean one
 ///
 /// Returns NULL if allocation fails.
 #[unsafe(no_mangle)]
-pub extern "C" fn memory_map_tracker_new() -> *mut MemoryMapTracker {
-    Box::into_raw(Box::new(MemoryMapTracker::new()))
-}
-
-/// Destroys a tracker.
-///
-/// Passing NULL is safe.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn memory_map_tracker_free(
-    tracker: *mut MemoryMapTracker,
-) {
-    if !tracker.is_null() {
-        unsafe {
-            drop(Box::from_raw(tracker));
-        }
-    }
+pub extern "C" fn memory_map_builder_new() -> *mut LowerHalfMemoryMapBuilder {
+    Box::into_raw(Box::new(LowerHalfMemoryMapBuilder::new()))
 }
 
 /// Attempts to allocate a region at a specific address.
 ///
 /// Returns 1 on success, 0 on failure.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn memory_map_tracker_try_allocate_at(
-    tracker: *mut MemoryMapTracker,
+pub unsafe extern "C" fn memory_map_builder_map_ram_to(
+    tracker: *mut LowerHalfMemoryMapBuilder,
     start: usize,
     length: usize,
-) -> u8 {
-    let Some(tracker) = (unsafe { tracker.as_mut() }) else {
-        return 0;
-    };
+    can_execute: bool
+) {
+    let tracker = unsafe { tracker.as_mut() }.unwrap();
 
-    tracker.try_allocate_at(start, length) as u8
+    tracker.map_ram_to(start, length, can_execute);
 }
 
 /// Allocates a region anywhere in the address space.
-///
-/// Returns 1 on success, 0 on failure.
-/// On success, writes the allocated address to `out_start`.
-///
-/// `out_start` must point to writable memory.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn memory_map_tracker_allocate_anywhere(
-    tracker: *mut MemoryMapTracker,
-    length: usize,
-    out_start: *mut usize,
-) -> u8 {
-    let Some(tracker) = (unsafe { tracker.as_mut() }) else {
-        return 0;
-    };
+pub unsafe extern "C" fn memory_map_builder_map_ram_anywhere(tracker: *mut LowerHalfMemoryMapBuilder, length: usize) -> *mut c_void {
+    let tracker = unsafe { tracker.as_mut() }.unwrap();
 
-    let Some(out_start) = (unsafe { out_start.as_mut() }) else {
-        return 0;
-    };
-
-    *out_start = tracker.allocate_anywhere(length);
-    1
+    tracker.map_ram_anywhere(length)
 }

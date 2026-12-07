@@ -2,17 +2,13 @@ use crate::{
     file_operations::{
         file_operations::FileOperations,
         stdio::{StdinFileOperations, StdoutFileOperations},
-    },
-    kern_std::path::Path,
-    memory::{get_pml4_phys, remove_virtual_addressing, set_pml4_phys},
-    rs_uapi::{
+    }, kern_std::path::Path, rs_uapi::{
         limits::OPEN_MAX,
         syscalls::{RLIMIT_DATA, rlim_t, rlimit},
         types::Pid,
-    },
-    task_queue::{TaskQueue, TaskTemplate},
+    }, task_queue::{TaskQueue, TaskTemplate}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
-use alloc::rc::Rc;
+use alloc::{boxed::Box, rc::Rc};
 use core::{ffi::c_void, fmt::Display};
 use thiserror::Error;
 
@@ -113,38 +109,79 @@ pub enum WaitingState {
     },
 }
 
-#[repr(C)]
-pub struct LoadedProgram {
-    pub heap_start: *mut (),
-    pub page_table_root: u64, //or usize?
-    pub initial_state: ProcessorState,
+pub struct ForkedProgram {
+    pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
+    pub calling_thread: Thread,
+    //must be absolute and resolved
+    pub cwd: Path,
+    pub memory_limit: LimitData,
+    pub memory_map: LowerHalfMemoryMap
 }
 
-impl TaskTemplate<AliveProcess> for LoadedProgram {
+impl TaskTemplate<AliveProcess> for ForkedProgram {
     fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
         AliveProcess {
             identity: ProcessIdentity {
                 pgrp: parent.identity.pgrp,
                 ppid: parent_id,
             },
-            heap_start: self.heap_start,
-            file_descriptors: parent.file_descriptors.clone(),
-            page_table_root: self.page_table_root,
-            cwd: parent.cwd.clone(),
-            memory_limit: parent.memory_limit,
-            threads: TaskQueue::new_with_one(ThreadTemplate::new(self.initial_state)),
+            file_descriptors: self.file_descriptors,
+            threads: TaskQueue::new_with_one(self.calling_thread),
+            cwd: self.cwd,
+            memory_limit: self.memory_limit,
+            memory_map: self.memory_map,
         }
     }
 
     fn spawn(self) -> AliveProcess {
+        unreachable!("cannot possibly have a forked program when I am the first process!")
+    }
+}
+
+#[repr(C)]
+pub struct LoadedProgram {
+    //assume this pointer was leaked from a box
+    pub memory_map_builder: *mut LowerHalfMemoryMapBuilder,
+    pub rip: u64,
+    pub integer_args: [u64; 6]
+}
+
+impl TaskTemplate<AliveProcess> for LoadedProgram {
+    fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
+        unreachable!("TODO this is unreachable right?");
+        let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
+        let initial_thread = ThreadTemplate {
+            rip: self.rip,
+            stack_top: memory_map.allocate_stack() as u64,
+            integer_args: self.integer_args,
+        };
+        AliveProcess {
+            identity: ProcessIdentity {
+                pgrp: parent.identity.pgrp,
+                ppid: parent_id,
+            },
+            file_descriptors: parent.file_descriptors.clone(),
+            cwd: parent.cwd.clone(),
+            memory_limit: parent.memory_limit,
+            threads: TaskQueue::new_with_one(initial_thread),
+            memory_map
+        }
+    }
+
+    fn spawn(self) -> AliveProcess {
+        let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
+        let initial_thread = ThreadTemplate {
+            rip: self.rip,
+            stack_top: memory_map.allocate_stack() as u64,
+            integer_args: self.integer_args,
+        };
         AliveProcess {
             identity: ProcessIdentity { pgrp: 1, ppid: 0 },
-            heap_start: self.heap_start,
             file_descriptors: default_fd(),
-            page_table_root: self.page_table_root,
             cwd: Path::root(),
             memory_limit: Default::default(),
-            threads: TaskQueue::new_with_one(ThreadTemplate::new(self.initial_state)),
+            threads: TaskQueue::new_with_one(initial_thread),
+            memory_map
         }
     }
 }
@@ -228,16 +265,19 @@ pub struct CancelledThread {
 pub struct Thread {
     pub paused_state: ProcessorState,
     pub waiting_state: Option<WaitingState>,
+    //TODO store data about the stack here maybe?
 }
+impl Drop for Thread {
+    fn drop(&mut self) {
+        todo!("how can I free the stack and notify the process that owns me that the region is free?")
+    }
+}
+
 
 pub struct ThreadTemplate {
-    processor_state: ProcessorState,
-}
-
-impl ThreadTemplate {
-    pub fn new(processor_state: ProcessorState) -> Self {
-        Self { processor_state }
-    }
+    pub rip: u64,
+    pub stack_top: u64,
+    pub integer_args: [u64; 6]
 }
 
 impl TaskTemplate<Thread> for ThreadTemplate {
@@ -247,7 +287,7 @@ impl TaskTemplate<Thread> for ThreadTemplate {
 
     fn spawn(self) -> Thread {
         Thread {
-            paused_state: self.processor_state,
+            paused_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
             waiting_state: None,
         }
     }
@@ -255,27 +295,30 @@ impl TaskTemplate<Thread> for ThreadTemplate {
 
 pub struct AliveProcess {
     pub identity: ProcessIdentity,
-    /// PAGE_SIZE aligned, represents where the ELF's heap starts - This is only to tell the ELF if they request this information via syscall
-    pub heap_start: *mut (),
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
-    pub page_table_root: u64, //or usize?
     pub threads: TaskQueue<Thread, CancelledThread>,
     //TODO signals
     //must be absolute and resolved
     cwd: Path,
     pub memory_limit: LimitData,
+    pub memory_map: LowerHalfMemoryMap
 }
 
 impl AliveProcess {
     pub fn replace(&mut self, program: LoadedProgram) {
+        let mut memory_map = unsafe { Box::from_raw(program.memory_map_builder).build() };
+        let initial_thread = ThreadTemplate {
+            rip: program.rip,
+            stack_top: memory_map.allocate_stack() as u64,
+            integer_args: program.integer_args,
+        };
         *self = Self {
             identity: self.identity.clone(),
-            heap_start: program.heap_start,
             file_descriptors: self.file_descriptors.clone(),
-            page_table_root: program.page_table_root,
             cwd: self.cwd.clone(),
             memory_limit: self.memory_limit,
-            threads: TaskQueue::new_with_one(ThreadTemplate::new(program.initial_state)),
+            threads: TaskQueue::new_with_one(initial_thread),
+            memory_map
         }
     }
 
@@ -355,72 +398,10 @@ impl AliveProcess {
 //can I be sure this send is OK? perhaps heap_start should just be usize
 unsafe impl Send for AliveProcess {}
 
-impl Drop for AliveProcess {
-    fn drop(&mut self) {
-        //remove page tables
-        unsafe {
-            let pt = get_pml4_phys();
-            set_pml4_phys(self.page_table_root);
-            remove_virtual_addressing();
-            set_pml4_phys(pt);
-        }
-
-        //file descriptors are dropped implicitly
-    }
-}
-
 pub struct ZombieProcess {
     pub identity: ProcessIdentity,
     pub exit_code: u8,
 }
-
-// impl Process {
-
-//     pub fn poll2<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
-//         match &self.data {
-//             ProcessData::Alive(alive_process) => {
-//                 todo!()
-//             },
-//             ProcessData::Zombie { exit_code } => PollResult::DoNothing,
-//         }
-//     }
-
-//TODO I now need to handle cancelled threads, and the new way of storing a zombie process
-// pub fn poll<'a>(&'a self, children: impl IntoIterator<Item=(Pid, &'a Process)>) -> PollResult {
-//     match self.threads.waiting_state {
-//         None => {
-//             PollResult::StartUserland(self.threads.paused_state)
-//         },
-//         Some(WaitingState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr }) => {
-//             let fop = self.file_descriptors[fd_num].as_ref().unwrap();
-//             let result = fop.read_nonblocking(output_buf, num_bytes);
-//             if let Some(bytes_read) = result {
-//                 unsafe {*output_num_bytes_ptr = bytes_read.try_into().unwrap()}
-//                 PollResult::HandleWaiting { remove_zombie: None }
-//             } else {
-//                 PollResult::DoNothing
-//             }
-//         }
-//         Some(WaitingState::WaitingChild {child_type, status, options, output_pid }) => {
-//             assert!(options == 0);//TODO options
-//             //TODO what if I wait for myself
-//             for (child_pid, proc) in children {
-//                 if !child_type.is_valid(self.identity.pgrp, child_pid, proc.identity.pgrp) {continue;}//only find acceptable children
-//                 if let Some(WaitingState::AmZombie { exit_code }) = proc.threads.waiting_state {
-//                     assert!(!output_pid.is_null());
-//                     unsafe {*output_pid = exit_code.into();}
-//                     if !status.is_null() {
-//                         unsafe {*status = exit_code as i32}
-//                     }
-//                     return PollResult::HandleWaiting { remove_zombie: Some(child_pid) };
-//                 }
-//             }
-//             PollResult::DoNothing
-//         }
-//         Some(WaitingState::AmZombie { .. }) => {PollResult::DoNothing}
-//     }
-// }
-// }
 
 fn default_fd() -> [Option<Rc<dyn FileOperations>>; OPEN_MAX] {
     let mut result: [Option<Rc<dyn FileOperations>>; OPEN_MAX] = [const { None }; OPEN_MAX];

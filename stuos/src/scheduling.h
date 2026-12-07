@@ -21,12 +21,6 @@ struct ProcessorState {
     uint64_t ss;
 };
 
-struct LoadedProgram {
-    void* heap_start;
-    uint64_t page_table_root;
-    struct ProcessorState initial_state;
-};
-
 struct LimitData {
     rlim_t current_value;
     struct rlimit limit;

@@ -1,4 +1,5 @@
 #include <uapi/stdint.h>
+#include <uapi/stddef.h>
 #include <uapi/stdbool.h>
 #include "kern_libc.h"
 #include "memory.h"
@@ -338,6 +339,11 @@ volatile void *setup_mmio(uint64_t phys_addr, uint64_t size) {
 void allocate_ram_page(void* virtual_addr, bool can_execute) {
     uint64_t new_page_phys = malloc4k_phys();
     map_page(new_page_phys, virtual_addr, true, can_execute);
+}
+void allocate_ram_pages(void *virtual_addr, size_t num_pages, bool can_execute) {
+    for(void* curr = virtual_addr; curr - virtual_addr < num_pages*PAGE_SIZE; curr += PAGE_SIZE) {
+        allocate_ram_page(curr, can_execute);
+    }
 }
 
 void deallocate_page(void* virtual_addr) {

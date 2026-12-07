@@ -16,6 +16,7 @@
 #include "fs_dev.h"
 #include "fs_fat.h"
 #include "apic.h"
+#include "processes.h"
 
 //assembly functions
 extern void loop_hlt();

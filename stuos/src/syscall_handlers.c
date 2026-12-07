@@ -13,6 +13,7 @@
 #include "apic.h"
 #include "kern_libc.h"
 #include "uapi/page_size.h"
+#include "processes.h"
 
 #define DEBUG_SYSCALLS false
 

@@ -1,4 +1,5 @@
 #include <uapi/stdint.h>
+#include <uapi/stddef.h>
 #include "uapi/stdbool.h"
 #include "limine.h"
 
@@ -25,6 +26,7 @@ extern uint64_t get_pml4_phys();
 /// @brief allocates and zeroes a new page, and you can pick what the address is
 /// @param virtual_addr virtual address of the start of an unmapped page
 void allocate_ram_page(void* virtual_addr, bool can_execute);
+void allocate_ram_pages(void *virtual_addr, size_t num_pages, bool can_execute);
 /// @brief Releases a virtual page by walking the paging tree and marking as free - This doesn't free the underlying memory, just means that virtual addresses don't point to it
 // void deallocate_page(void* virtual_addr);
 

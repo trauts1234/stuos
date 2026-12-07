@@ -1,4 +1,4 @@
-use crate::{memory::set_pml4_phys, processes::{AliveProcess, LoadedProgram, PollResult, ProcessorState, WaitingState, ZombieProcess}, rs_uapi::types::Pid, task_queue::TaskQueue};
+use crate::{processes::{AliveProcess, LoadedProgram, PollResult, ProcessorState, ZombieProcess}, rs_uapi::types::Pid, task_queue::TaskQueue};
 use spin::{Mutex, MutexGuard};
 
 unsafe extern "C" {
@@ -30,7 +30,8 @@ pub extern "C" fn run_next_task(interrupted_processor_state: *const ProcessorSta
     loop {
         let (curr_pid, curr, context) = q.advance();
 
-        unsafe {set_pml4_phys(curr.page_table_root)};
+        curr.memory_map.activate();
+
         let children = context.zombies
             .filter(|(_, proc)| proc.identity.ppid == curr_pid)
             .map(|(&pid, proc)| (pid, proc));
