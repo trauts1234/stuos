@@ -164,6 +164,7 @@ fn syscall_fork(data: ForkData, current_state: ProcessorState) -> ForkData {
         calling_thread: Thread {
             paused_state: current_state,
             waiting_state: None,
+            stack_top: curr.threads.current().stack_top
         },
         cwd: curr.get_cwd().clone(),
         memory_limit: curr.memory_limit,
@@ -172,9 +173,9 @@ fn syscall_fork(data: ForkData, current_state: ProcessorState) -> ForkData {
 
     let child_pid = q.push(child);
 
-    //now write the pid back to the original process
+    //now write the pid back to the original process and return
     unsafe {
-        queue().current().memory_map.activate();
+        q.current().memory_map.activate();
         write_volatile(data.pid, child_pid);// pass the child's PID to the parent
     }
 

@@ -149,23 +149,23 @@ pub struct LoadedProgram {
 impl TaskTemplate<AliveProcess> for LoadedProgram {
     fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
         unreachable!("TODO this is unreachable right?");
-        let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
-        let initial_thread = ThreadTemplate {
-            rip: self.rip,
-            stack_top: memory_map.allocate_stack() as u64,
-            integer_args: self.integer_args,
-        };
-        AliveProcess {
-            identity: ProcessIdentity {
-                pgrp: parent.identity.pgrp,
-                ppid: parent_id,
-            },
-            file_descriptors: parent.file_descriptors.clone(),
-            cwd: parent.cwd.clone(),
-            memory_limit: parent.memory_limit,
-            threads: TaskQueue::new_with_one(initial_thread),
-            memory_map
-        }
+        // let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
+        // let initial_thread = ThreadTemplate {
+        //     rip: self.rip,
+        //     stack_top: memory_map.allocate_stack() as u64,
+        //     integer_args: self.integer_args,
+        // };
+        // AliveProcess {
+        //     identity: ProcessIdentity {
+        //         pgrp: parent.identity.pgrp,
+        //         ppid: parent_id,
+        //     },
+        //     file_descriptors: parent.file_descriptors.clone(),
+        //     cwd: parent.cwd.clone(),
+        //     memory_limit: parent.memory_limit,
+        //     threads: TaskQueue::new_with_one(initial_thread),
+        //     memory_map
+        // }
     }
 
     fn spawn(self) -> AliveProcess {
@@ -265,14 +265,8 @@ pub struct CancelledThread {
 pub struct Thread {
     pub paused_state: ProcessorState,
     pub waiting_state: Option<WaitingState>,
-    //TODO store data about the stack here maybe?
+    pub stack_top: u64
 }
-impl Drop for Thread {
-    fn drop(&mut self) {
-        todo!("how can I free the stack and notify the process that owns me that the region is free?")
-    }
-}
-
 
 pub struct ThreadTemplate {
     pub rip: u64,
@@ -289,6 +283,7 @@ impl TaskTemplate<Thread> for ThreadTemplate {
         Thread {
             paused_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
             waiting_state: None,
+            stack_top: self.stack_top
         }
     }
 }

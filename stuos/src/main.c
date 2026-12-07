@@ -67,10 +67,10 @@ void kmain(void) {
     initialise_ps2();
     mount_fat16(vfs_get("/", "/dev/blkAp1", 0), "/");
 
-    struct VNode fuzz = vfs_get("/", "/bin/testing.out", 0);
-    const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"testing.out", "helloworld", NULL}, (char*[]){"PATH=/bin", NULL});
-    // struct VNode fuzz = vfs_get("/", "/bin/stush", 0);
-    // const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"stush", NULL}, (char*[]){"PATH=/bin", NULL});
+    // struct VNode fuzz = vfs_get("/", "/bin/testing.out", 0);
+    // const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"testing.out", "helloworld", NULL}, (char*[]){"PATH=/bin", NULL});
+    struct VNode fuzz = vfs_get("/", "/bin/stush", 0);
+    const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"stush", NULL}, (char*[]){"PATH=/bin", NULL});
 
     add_new_process(elf);
     run_next_task(NULL);
