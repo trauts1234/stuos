@@ -1408,5 +1408,8 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
+    pub fn deallocate_ram_pages(virtual_addr: *mut ::core::ffi::c_void, num_pages: usize);
+}
+unsafe extern "C" {
     pub fn setup_mmio(phys_addr: u64, size: u64) -> *mut ::core::ffi::c_void;
 }

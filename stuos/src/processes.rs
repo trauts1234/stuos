@@ -107,6 +107,10 @@ pub enum WaitingState {
         options: i32, //?
         output_pid: *mut i32,
     },
+    WaitingThread {
+        thread_id: Pid,
+        retval: *mut *mut()
+    }
 }
 
 pub struct ForkedProgram {
@@ -254,7 +258,7 @@ impl Display for SetCwdErr {
 }
 
 pub struct CancelledThread {
-    exit_code: u8,
+    pub return_value: *mut ()
 }
 
 #[derive(Debug)]
@@ -378,6 +382,9 @@ impl AliveProcess {
                     self.threads.current_mut().waiting_state.take();
                 }
                 PollResult::DoNothing
+            },
+            Some(WaitingState::WaitingThread { thread_id, retval }) => {
+                todo!()
             }
         }
     }

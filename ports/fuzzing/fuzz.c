@@ -22,6 +22,7 @@
 #include "rlim_test.h"
 #include "alloca_test.h"
 #include "strto_test.h"
+#include "pthread_test.h"
 
 #include "tools.h"
 #include "unistd.h"
@@ -132,6 +133,8 @@ int main(int argc, char *argv[]) {
         abort();
     }
 
+    printf("running pthread test\n");
+    pthread_test();
     printf("running strto* test\n");
     strto_test();
     printf("running offsetof test\n");

@@ -1,4 +1,6 @@
 #include <pthread.h>
+#include <stdio.h>
+#include <assert.h>
 
 void *my_thread(void* data) {
     int *casted = data;
@@ -13,5 +15,10 @@ void pthread_test() {
     pthread_t tid;
     pthread_create(&tid, NULL, my_thread, &x);
 
-    //TODO join the thread and check the return pointer and value of x
+    int *ans;
+    pthread_join(tid, &ans);
+
+    assert(ans == &x);
+    assert(x == 5);
+
 }

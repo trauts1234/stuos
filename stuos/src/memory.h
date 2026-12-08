@@ -29,6 +29,7 @@ void allocate_ram_page(void* virtual_addr, bool can_execute);
 void allocate_ram_pages(void *virtual_addr, size_t num_pages, bool can_execute);
 /// @brief Releases a virtual page by walking the paging tree and marking as free - This doesn't free the underlying memory, just means that virtual addresses don't point to it
 // void deallocate_page(void* virtual_addr);
+void deallocate_ram_pages(void *virtual_addr, size_t num_pages);
 
 // Maps a range of physical addresses to virtual addresses, and disables caching
 //

@@ -105,6 +105,7 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
         let alive_pid = self.order.pop_front().unwrap();
         let alive = self.alive_processes.remove(&alive_pid).unwrap();
         assert!(self.zombie_processes.insert(alive_pid, zombify_function(alive)).is_none());
+        assert!(!self.alive_processes.is_empty());
     }
 
     fn allocate_pid(&mut self) -> Pid {

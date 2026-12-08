@@ -1,6 +1,6 @@
-use core::{ffi::CStr, ptr::write_volatile};
+use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString};
-use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::allocate_ram_page, println, processes::{AllocateLimitResult, ChildType, ForkedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PThreadCreateData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}, task_queue::ChildTaskTemplate, vfs::fs2::{OpenOptions, rs_vfs_get}};
+use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::allocate_ram_page, println, processes::{AllocateLimitResult, CancelledThread, ChildType, ForkedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, run_next_task}, task_queue::ChildTaskTemplate, vfs::fs2::{OpenOptions, rs_vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -56,6 +56,8 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         GETRLIMIT_SYSCALL => run_rs(syscall_getrlimit, data),
         YIELD_SYSCALL => unsafe {syscall_yield(data, &raw const processor_state)},
         PTHREAD_CREATE_SYSCALL => run_rs(syscall_pthread_create, data),
+        PTHREAD_EXIT_SYSCALL => run_rs(syscall_pthread_exit, data),
+        PTHREAD_JOIN_SYSCALL => run_rs_with_processor_state(syscall_pthread_join, data, processor_state),
 
         x => panic!("invalid syscall {}", x)
     }
@@ -308,7 +310,7 @@ struct NewPthread {
 impl ChildTaskTemplate<Thread> for NewPthread {
     fn spawn_with_parent(self, _parent: &Thread, _parent_id: crate::rs_uapi::types::Pid) -> Thread {
         Thread {
-            paused_state: ProcessorState::init_for_userland(self.data.start_routine.unwrap() as u64, self.stack, [self.data.arg as u64, 0,0,0,0,0]),
+            paused_state: ProcessorState::init_for_userland(self.data.pthread_wrapper.unwrap() as u64, self.stack, [self.data.start_routine.unwrap() as u64, self.data.arg as u64, 0,0,0,0]),
             waiting_state: None,
             stack_top: self.stack,
         }
@@ -328,4 +330,32 @@ fn syscall_pthread_create(mut data: PThreadCreateData) -> PThreadCreateData {
 
     data.tid_out = new_pid;
     data
+}
+
+fn syscall_pthread_exit(data: PThreadExitData) -> PThreadExitData {
+    let mut q = queue();
+    let mut stack_top = 0;
+    q.current_mut().threads.zombify(|thread| {
+        stack_top = thread.stack_top;
+        CancelledThread{
+            return_value: data.return_value.cast()
+        }
+    });
+    assert!(stack_top != 0);
+    q.current_mut().memory_map.free_stack(stack_top as *mut ());
+
+    //TODO what if all the threads are now zombie?
+
+    drop(q);
+    run_next_task(ptr::null())
+}
+
+fn syscall_pthread_join(data: PThreadJoinData, state: ProcessorState) -> PThreadJoinData {
+    queue().current_mut().threads.current_mut().waiting_state = Some(WaitingState::WaitingThread {
+        thread_id: data.tid,
+        retval: data.retval.cast()
+    });
+
+
+    run_next_task(&raw const state);
 }

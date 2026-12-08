@@ -383,11 +383,17 @@ void deallocate_page(void* virtual_addr) {
     }
 
     size_t page_phys = my_pt->addr << 12; //shift by 12 as it is 4k aligned, so they should be zeroes anyways
-    free4k_phys(page_phys);
+    free4k_phys(page_phys);//TODO what if I deallocate a page of MMIO
     my_pt->present = false;
 
     //refresh the cache
     invalidate_page(virtual_addr);
+}
+
+void deallocate_ram_pages(void *virtual_addr, size_t num_pages) {
+    for(void* curr = virtual_addr; curr - virtual_addr < num_pages*PAGE_SIZE; curr += PAGE_SIZE) {
+        deallocate_page(curr);
+    }
 }
 
 static struct GdtEntry generate_gdt_entry(bool is_code, unsigned int privilege_level) {

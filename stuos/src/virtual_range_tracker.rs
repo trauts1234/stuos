@@ -2,7 +2,7 @@ use core::ffi::c_void;
 
 use alloc::{boxed::Box, collections::BTreeMap};
 
-use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, println, rs_uapi::page_size::{LOWER_HALF, PAGE_SIZE}};
+use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ram_pages, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, rs_uapi::page_size::{LOWER_HALF, PAGE_SIZE}};
 
 const STACK_SIZE: usize = PAGE_SIZE * 16;
 
@@ -175,17 +175,53 @@ impl LowerHalfMemoryMap {
         unreachable!()
     }
 
+    fn free_anywhere(&mut self, ptr: *mut ()) {
+        let offset = ptr as usize;
+        assert!(offset as usize >= PAGE_SIZE);
+        assert!(offset as usize % PAGE_SIZE == 0);
+        
+        *self.range_tracker.get_mut(&offset).unwrap() = true;
+
+        //see if the proceeding region is free, and remove it to merge the two
+        let (&proceeding_offset, &proceeding_is_free) = self.range_tracker.range(offset+1..).next().expect("expected to have a region after this current allocated one");
+        let length = proceeding_offset - offset;
+        if proceeding_is_free {
+            self.range_tracker.remove(&proceeding_offset).unwrap();
+        }
+
+        //see if there is a preceeding free region, and remove myself to merge the two
+        if let Some((&preceeding_offset, true)) = self.range_tracker.range(..offset).next_back() {
+            self.range_tracker.remove(&preceeding_offset).unwrap();
+        }
+
+        unsafe {
+            let prev_cr3 = self.activate(); 
+            deallocate_ram_pages(ptr.cast(), length / PAGE_SIZE);
+            set_pml4_phys(prev_cr3);
+        };
+
+        //debug check for now
+        self.range_tracker.values()
+        .fold(false, |prev, &x|  {
+            debug_assert!(!(prev && x));//ensure there aren't two free regions in a row
+            x
+        });
+    }
+
     //todo brk/sbrk instead of this
     pub fn get_heap_start(&self) -> *mut () {
         self.heap_start
     }
 
-    ///TODO how do I free the stack after?
-    ///
     ///Returns a pointer to the high address (bottom of the stack)
     pub fn allocate_stack(&mut self) -> *mut () {
         let ans = unsafe{ self.allocate_anywhere(STACK_SIZE).byte_add(STACK_SIZE) };
         ans
+    }
+    pub fn free_stack(&mut self, stack_high: *mut ()) {
+        let stack_low = unsafe { stack_high.byte_sub(STACK_SIZE) };
+        assert!(self.range_tracker.range(stack_low as usize+1..).next().is_some_and(|(x, _)| x-stack_low as usize == STACK_SIZE));
+        self.free_anywhere(stack_low);
     }
 }
 

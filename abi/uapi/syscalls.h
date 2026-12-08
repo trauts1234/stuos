@@ -197,12 +197,24 @@ struct GetRLimitData {
 
 static const uint64_t YIELD_SYSCALL = 35;
 
-//TODO implement kernel side
 static const uint64_t PTHREAD_CREATE_SYSCALL = 36;
+typedef void *(*PThreadStartRoutine)(void*);
 struct PThreadCreateData {
     pthread_t tid_out;
-    void *(*start_routine)(void*);
+    void (*pthread_wrapper)(PThreadStartRoutine, void*);
+    PThreadStartRoutine start_routine;
     void *arg;
+};
+
+static const uint64_t PTHREAD_EXIT_SYSCALL = 37;
+struct PThreadExitData {
+    void* return_value;
+};
+
+static const uint64_t PTHREAD_JOIN_SYSCALL = 38;
+struct PThreadJoinData {
+    pthread_t tid;
+    void **retval;
 };
 
 #endif
