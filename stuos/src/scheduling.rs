@@ -13,8 +13,8 @@ pub fn queue<'a>() -> MutexGuard<'a, TaskQueue<AliveProcess, ZombieProcess>>{
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn add_new_process(program: LoadedProgram) -> Pid {
-    queue().push(program)
+pub extern "C" fn set_init_process(program: LoadedProgram) {
+    queue().push_init_process(program);
 }
 
 /// Called by an assembly interrupt handler

@@ -5,17 +5,16 @@ use hashbrown::HashMap;
 use crate::rs_uapi::types::Pid;
 
 //TODO should this be split into InitTask and ChildTask ??
-pub trait TaskTemplate<Task> {
-    fn spawn_with_parent(self, parent: &Task, parent_id: Pid) -> Task;
+pub trait InitTaskTemplate<Task> {
     fn spawn(self) -> Task;
 }
 
-//any T is a template for itself
-impl<T> TaskTemplate<T> for T {
-    fn spawn_with_parent(self, _parent: &T, _parent_id: Pid) -> T {
-        self.spawn()
-    }
+pub trait ChildTaskTemplate<Task> {
+    fn spawn_with_parent(self, parent: &Task, parent_id: Pid) -> Task;
+}
 
+//any T is a template for itself
+impl<T> InitTaskTemplate<T> for T {
     fn spawn(self) -> T {
         self
     }
@@ -43,9 +42,9 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
         }
     }
 
-    pub fn new_with_one(program: impl TaskTemplate<AliveTask>) -> Self {
+    pub fn new_with_one(program: impl InitTaskTemplate<AliveTask>) -> Self {
         let mut ans = Self::new();
-        ans.push(program);
+        ans.push_init_process(program);
         ans
     }
 
@@ -78,12 +77,19 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
         self.alive_processes.get_mut(&self.order[0]).unwrap()
     }
 
-    pub fn push(&mut self, program: impl TaskTemplate<AliveTask>) -> Pid {
+    pub fn push_init_process(&mut self, program: impl InitTaskTemplate<AliveTask>) {
+        assert!(self.order.is_empty());
+        assert!(self.next_free_id == 1);
 
-        let new_proc = match self.order.front() {
-            Some(parent_pid) => program.spawn_with_parent(self.alive_processes.get(parent_pid).unwrap(), *parent_pid),
-            None => program.spawn()
-        };
+        let new_pid = self.allocate_pid();
+        assert!(self.alive_processes.insert(new_pid, program.spawn()).is_none());
+        self.order.push_back(new_pid);
+    }
+
+    pub fn push(&mut self, program: impl ChildTaskTemplate<AliveTask>) -> Pid {
+
+        let parent_pid = self.order.front().unwrap();
+        let new_proc = program.spawn_with_parent(self.alive_processes.get(parent_pid).unwrap(), *parent_pid);
 
         let new_pid = self.allocate_pid();
         assert!(self.alive_processes.insert(new_pid, new_proc).is_none());
@@ -92,7 +98,6 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
     }
 
     pub fn remove_by_id(&mut self, id_to_remove: Pid) {
-        //TODO assert! we aren't dropping a process whose PML4 is currently being used
         self.zombie_processes.remove(&id_to_remove).unwrap();
     }
 

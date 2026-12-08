@@ -26,11 +26,7 @@ struct LimitData {
     struct rlimit limit;
 };
 
-/// Puts a new process in the queue
-/// (file_descriptors is copied)
-/// The current running process is taken as the parent
-/// Returns the allocated process ID
-pid_t add_new_process(struct LoadedProgram program);
+void set_init_process(struct LoadedProgram program);
 
 // pass NULL if you don't want to save the processor state, i.e after killing the current process or when no process has been started yet
 void run_next_task(const struct ProcessorState* const interrupted_processor_state) __attribute__((noreturn));

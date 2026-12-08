@@ -6,7 +6,7 @@ use crate::{
         limits::OPEN_MAX,
         syscalls::{RLIMIT_DATA, rlim_t, rlimit},
         types::Pid,
-    }, task_queue::{TaskQueue, TaskTemplate}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
+    }, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
 use alloc::{boxed::Box, rc::Rc};
 use core::{ffi::c_void, fmt::Display};
@@ -118,7 +118,7 @@ pub struct ForkedProgram {
     pub memory_map: LowerHalfMemoryMap
 }
 
-impl TaskTemplate<AliveProcess> for ForkedProgram {
+impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
     fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
         AliveProcess {
             identity: ProcessIdentity {
@@ -132,10 +132,6 @@ impl TaskTemplate<AliveProcess> for ForkedProgram {
             memory_map: self.memory_map,
         }
     }
-
-    fn spawn(self) -> AliveProcess {
-        unreachable!("cannot possibly have a forked program when I am the first process!")
-    }
 }
 
 #[repr(C)]
@@ -146,9 +142,9 @@ pub struct LoadedProgram {
     pub integer_args: [u64; 6]
 }
 
-impl TaskTemplate<AliveProcess> for LoadedProgram {
-    fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
-        unreachable!("TODO this is unreachable right?");
+impl InitTaskTemplate<AliveProcess> for LoadedProgram {
+    // fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
+        // unreachable!("TODO this is unreachable right?");
         // let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
         // let initial_thread = ThreadTemplate {
         //     rip: self.rip,
@@ -166,7 +162,7 @@ impl TaskTemplate<AliveProcess> for LoadedProgram {
         //     threads: TaskQueue::new_with_one(initial_thread),
         //     memory_map
         // }
-    }
+    // }
 
     fn spawn(self) -> AliveProcess {
         let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
@@ -274,10 +270,7 @@ pub struct ThreadTemplate {
     pub integer_args: [u64; 6]
 }
 
-impl TaskTemplate<Thread> for ThreadTemplate {
-    fn spawn_with_parent(self, _parent: &Thread, _parent_id: Pid) -> Thread {
-        self.spawn()
-    }
+impl InitTaskTemplate<Thread> for ThreadTemplate {
 
     fn spawn(self) -> Thread {
         Thread {

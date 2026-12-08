@@ -72,6 +72,6 @@ void kmain(void) {
     struct VNode fuzz = vfs_get("/", "/bin/stush", 0);
     const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"stush", NULL}, (char*[]){"PATH=/bin", NULL});
 
-    add_new_process(elf);
+    set_init_process(elf);
     run_next_task(NULL);
 }
