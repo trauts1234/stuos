@@ -6,7 +6,7 @@ This kernel + libc project is to prove that I can run userspace processes withou
 Various dependencies are required for compiling and running the OS.
 - install the following dependencies from apt:
 ```bash
-sudo apt install qemu-utils qemu-system-x86 qemu-system-gui xorriso git curl build-essential nasm mtools
+sudo apt install qemu-utils qemu-system-x86 qemu-system-gui xorriso git curl build-essential nasm mtools clang
 ```
 - install x86_64-elf-gcc from source or via [homebrew](https://brew.sh/)
 - install [rust](https://doc.rust-lang.org/cargo/getting-started/installation.html)
