@@ -367,6 +367,7 @@ impl AliveProcess {
                     if !status.is_null() {
                         unsafe { *status = proc.exit_code as i32 }
                     }
+                    //self.threads.current_mut().waiting_state.take(); //???
                     return PollResult::RemoveZombie {
                         pid: child_pid,
                     };
@@ -384,7 +385,17 @@ impl AliveProcess {
                 PollResult::DoNothing
             },
             Some(WaitingState::WaitingThread { thread_id, retval }) => {
-                todo!()
+                let mut zombies = self.threads.zombies();
+                if let Some((&zombie_pid, zombie)) = zombies.find(|(zombie_pid, _)| **zombie_pid == thread_id) {
+                    if !retval.is_null() {
+                        unsafe {*retval = zombie.return_value};
+                    }
+
+                    drop(zombies);//drop the iterator, so that I can remove the zombie
+                    self.threads.remove_by_id(zombie_pid);
+                    self.threads.current_mut().waiting_state.take();
+                }
+                PollResult::DoNothing
             }
         }
     }

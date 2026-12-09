@@ -97,6 +97,7 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
         new_pid
     }
 
+    /// Removes a zombie
     pub fn remove_by_id(&mut self, id_to_remove: Pid) {
         self.zombie_processes.remove(&id_to_remove).unwrap();
     }
