@@ -101,22 +101,6 @@
 //     block_devices[next_free_block_device++] = result;
 // }
 
-void get_block_device(struct VNodeData inode_num, struct BlockDevice** blk_out, struct BlockDevicePartition* part_out) {
-    if(inode_num.mount_id != 0) HCF
-    if(inode_num.inode == DEV_ROOT_DIR_INODE_NUM) HCF
-
-    uint16_t dev_num = (inode_num.inode >> 16) & 0xFFFF;
-    if(dev_num >= next_free_block_device) HCF
-
-    *blk_out = block_devices + dev_num;
-
-    uint16_t part_num = inode_num.inode & 0xFFFF;
-    if(part_num >= (*blk_out)->num_partitions) HCF
-
-    *part_out = (*blk_out)->partitions[part_num];
-
-}
-
 static size_t blockdev_write_file(struct VNodeData inode_num, off_t offset, const void* input_buf, size_t num_bytes) {
     struct BlockDevice* dev;
     struct BlockDevicePartition part;
@@ -180,23 +164,6 @@ static size_t blockdev_read_file(struct VNodeData inode_num, off_t offset, void*
 
     }
     return num_bytes;
-}
-
-static struct stat blockdev_stat(struct VNodeData inode_num) {
-    if(inode_num.mount_id != 0) HCF
-    if(inode_num.inode == DEV_ROOT_DIR_INODE_NUM) HCF
-
-    struct BlockDevice* dev;
-    struct BlockDevicePartition part;
-    get_block_device(inode_num, &dev, &part);
-    
-    return (struct stat) {
-        .st_ino = inode_num.inode,
-        .st_mode = S_IFBLK,
-        .st_uid = 0,
-        .st_gid = 0,
-        .st_size = part.byte_length,
-    };
 }
 
 size_t devroot_read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {

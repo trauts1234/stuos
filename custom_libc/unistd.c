@@ -74,6 +74,10 @@ int dup2(int fildes, int fildes2) {
         errno = EBADF;
         return -1;
     }
+    if(fildes == fildes2) {
+        errno = EINVAL;
+        return -1;
+    }
     //TODO more edge cases to check, like invalid fildes, or fildes==fildes2
     close(fildes2);
     return fcntl(fildes, F_DUPFD, fildes2);

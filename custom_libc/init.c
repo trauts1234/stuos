@@ -4,6 +4,7 @@
 #include "uapi/page_size.h"
 #include "unistd.h"
 #include <stdlib.h>
+#include <fcntl.h>
 
 uint64_t _malloc_expand_heap(void* heap_end, uint64_t bytes){
     if((uint64_t)heap_end & PAGE_MASK) {abort();}//must be page aligned
@@ -34,4 +35,12 @@ void stuos_libc_init(int argc, char **argv, char **envp) {
     struct GetHeapStartData heap_start;
     do_syscall(&heap_start, GET_HEAP_START_SYSCALL);
     init_memory_allocator(heap_start.output);
+    //init the tty
+    int fd = open("/dev/tty", O_RDWR);
+    dup2(fd, STDIN_FILENO);
+    dup2(fd, STDOUT_FILENO);
+    dup2(fd, STDERR_FILENO);
+    if(fd != STDIN_FILENO && fd != STDOUT_FILENO && fd != STDERR_FILENO) {
+        close(fd);
+    }
 }
