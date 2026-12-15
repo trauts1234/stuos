@@ -47,15 +47,52 @@ pub(crate) extern "C" fn blockdev_stat(id: VNodeData) -> stat {
     }
 }
 
-pub(crate) extern "C" fn blockdev_write_file(id: VNodeData, mut offset: off_t, input_buf: *const (), num_bytes: usize) -> usize {
+pub(crate) extern "C" fn blockdev_write_file(
+    id: VNodeData,
+    offset: off_t,
+    input_buf: *const (),
+    num_bytes: usize,
+) -> usize {
     assert!(id.mount_id == 0);
+    if num_bytes == 0 {
+        return 0;
+    }
+
     let devs = DEVICES.lock();
     let (blk, part) = get_block_device(&devs, id.inode);
 
     //make offset into the partition relative to the whole disk
-    offset = offset.strict_add_unsigned(part.byte_offset);
+    let offset = offset.strict_add_unsigned(part.byte_offset);
+    let offset = u64::try_from(offset).expect("block device write offset must be nonnegative");
+    let mut sector_number = offset / BLOCK_DEVICE_READ_SIZE;
+    let mut offset_in_sector = (offset % BLOCK_DEVICE_READ_SIZE) as usize;
+    let mut bytes_written = 0;
 
-    todo!("port from fs_dev.c")
+    while bytes_written < num_bytes {
+        let mut data = [0u8; BLOCK_DEVICE_READ_SIZE as usize];
+        unsafe {
+            (blk.block_read)(blk.driver_private, sector_number, data.as_mut_ptr());
+        }
+
+        let bytes_to_write = core::cmp::min(
+            BLOCK_DEVICE_READ_SIZE as usize - offset_in_sector,
+            num_bytes - bytes_written,
+        );
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                input_buf.cast::<u8>().add(bytes_written),
+                data.as_mut_ptr().add(offset_in_sector),
+                bytes_to_write,
+            );
+            (blk.block_write)(blk.driver_private, sector_number, data.as_ptr());
+        }
+
+        bytes_written += bytes_to_write;
+        sector_number += 1;
+        offset_in_sector = 0;
+    }
+
+    num_bytes
 }
 
 fn get_block_device<'a>(devices: &'a spin::MutexGuard<'a, Vec<Device>>, inode: u64) -> (&'a BlockDevice, &'a Partition) {
