@@ -4,9 +4,7 @@ use bindgen::MacroTypeVariation;
 
 fn main() {
     //uapi conversion
-    let rust_from_c = ["syscalls", "errno"];
-
-    for x in rust_from_c {
+    for x in ["syscalls", "errno"] {
         
         bindgen::Builder::default()
             .use_core()
@@ -18,12 +16,16 @@ fn main() {
             .expect("Couldn't write bindings");
     }
 
-    bindgen::Builder::default()
+    //src conversion
+
+    for x in ["memory", "limine", "limine_settings"] {
+        bindgen::Builder::default()
         .use_core()
-        .header("src/memory.h")
+        .header(format!("src/{}.h", x))
         .clang_arg("-I../abi/")
         .generate()
         .expect("Unable to generate bindings")
-        .write_to_file("src/memory.rs")
+        .write_to_file(format!("src/{}.rs", x))
         .expect("Couldn't write bindings");
+    }
 }

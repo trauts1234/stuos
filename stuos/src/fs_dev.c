@@ -9,97 +9,97 @@
 
 #define DEV_ROOT_DIR_INODE_NUM UINT64_MAX
 
-#define MAX_BLOCK_DEVICES 26
-#define MAX_PARTITIONS 9
+// #define MAX_BLOCK_DEVICES 26
+// #define MAX_PARTITIONS 9
 
-struct BlockDevice {
-    //heap allocated data
-    void* driver_private;
-    void (*block_read)(void* driver_private, uint64_t sector_number, uint8_t output[BLOCK_DEVICE_READ_SIZE]);
-    void (*block_write)(void* driver_private, uint64_t sector_number, uint8_t input[BLOCK_DEVICE_READ_SIZE]);
+// struct BlockDevice {
+//     //heap allocated data
+//     void* driver_private;
+//     void (*block_read)(void* driver_private, uint64_t sector_number, uint8_t output[BLOCK_DEVICE_READ_SIZE]);
+//     void (*block_write)(void* driver_private, uint64_t sector_number, uint8_t input[BLOCK_DEVICE_READ_SIZE]);
 
-    struct SectorCache {
-        void *data;//malloc-ed
-        uint64_t sector_number;
-        bool is_valid;
-    } cache;
+//     struct SectorCache {
+//         void *data;//malloc-ed
+//         uint64_t sector_number;
+//         bool is_valid;
+//     } cache;
 
-    //guaranteed to be at least 1, since offset 0 length n to represent the whole drive is valid
-    uint8_t num_partitions;
-    struct BlockDevicePartition {
-        uint64_t byte_offset;
-        //TODO
-        uint64_t byte_length;
-    } partitions[MAX_PARTITIONS];
-};
+//     //guaranteed to be at least 1, since offset 0 length n to represent the whole drive is valid
+//     uint8_t num_partitions;
+//     struct BlockDevicePartition {
+//         uint64_t byte_offset;
+//         //TODO
+//         uint64_t byte_length;
+//     } partitions[MAX_PARTITIONS];
+// };
 
-static uint64_t next_free_block_device = 0;
-static struct BlockDevice block_devices[MAX_BLOCK_DEVICES];
+// static uint64_t next_free_block_device = 0;
+// static struct BlockDevice block_devices[MAX_BLOCK_DEVICES];
 
-void fs_dev_add_block_device(
-    void* driver_private,
-    void (*block_read)(void* driver_private, uint64_t sector_number, uint8_t output[BLOCK_DEVICE_READ_SIZE]),
-    void (*block_write)(void* driver_private, uint64_t sector_number, uint8_t input[BLOCK_DEVICE_READ_SIZE])
-) {
-    if(next_free_block_device == MAX_BLOCK_DEVICES) HCF
+// void fs_dev_add_block_device(
+//     void* driver_private,
+//     void (*block_read)(void* driver_private, uint64_t sector_number, uint8_t output[BLOCK_DEVICE_READ_SIZE]),
+//     void (*block_write)(void* driver_private, uint64_t sector_number, uint8_t input[BLOCK_DEVICE_READ_SIZE])
+// ) {
+//     if(next_free_block_device == MAX_BLOCK_DEVICES) HCF
 
-    struct BlockDevice result = {
-        .driver_private = driver_private,
-        .block_read = block_read,
-        .block_write = block_write,
-        .cache = {
-            .data = malloc(BLOCK_DEVICE_READ_SIZE),
-            .is_valid = false
-        },
-        .num_partitions = 1,
-        .partitions = {
-            [0] = {
-                .byte_offset = 0
-            }
-        }
-    };
+//     struct BlockDevice result = {
+//         .driver_private = driver_private,
+//         .block_read = block_read,
+//         .block_write = block_write,
+//         .cache = {
+//             .data = malloc(BLOCK_DEVICE_READ_SIZE),
+//             .is_valid = false
+//         },
+//         .num_partitions = 1,
+//         .partitions = {
+//             [0] = {
+//                 .byte_offset = 0
+//             }
+//         }
+//     };
 
-    //try and read a MBR
-    //TODO check for "EFI PART" GPT canary
-    struct __attribute__((packed)) {
-        uint8_t boot_code[440];
-        //optional - can put boot code here
-        uint32_t disk_id;
-        //optional - can put boot code here
-        uint16_t reserved;
+//     //try and read a MBR
+//     //TODO check for "EFI PART" GPT canary
+//     struct __attribute__((packed)) {
+//         uint8_t boot_code[440];
+//         //optional - can put boot code here
+//         uint32_t disk_id;
+//         //optional - can put boot code here
+//         uint16_t reserved;
 
-        struct __attribute__((packed)) {
-            uint8_t drive_attributes;
-            // CHS Address of partition start
-            // Ignore this as it is used for legacy <8GB disks
-            uint8_t chs_part_start[3];
-            uint8_t partition_type;
-            // CHS address of last partition sector
-            // Ignore this as it is used for legacy <8GB disks
-            uint8_t chs_last_sector[3];
-            uint32_t lba_partition_start;
-            uint32_t partition_sector_count;
-        } partition_table[4];
-        uint16_t bootsector_signature;
-    } mbr;
-    block_read(driver_private, 0, (void*)&mbr);
+//         struct __attribute__((packed)) {
+//             uint8_t drive_attributes;
+//             // CHS Address of partition start
+//             // Ignore this as it is used for legacy <8GB disks
+//             uint8_t chs_part_start[3];
+//             uint8_t partition_type;
+//             // CHS address of last partition sector
+//             // Ignore this as it is used for legacy <8GB disks
+//             uint8_t chs_last_sector[3];
+//             uint32_t lba_partition_start;
+//             uint32_t partition_sector_count;
+//         } partition_table[4];
+//         uint16_t bootsector_signature;
+//     } mbr;
+//     block_read(driver_private, 0, (void*)&mbr);
 
-    if(mbr.bootsector_signature == 0xAA55) {
-        //MBR or fat, for sure
-        //TODO try to exclude FAT using heuristics
-        for(int i=0;i<4;i++) {
-            if(result.num_partitions >= MAX_PARTITIONS) HCF
-            if(mbr.partition_table[i].partition_sector_count == 0) break;
-            result.partitions[result.num_partitions] = (struct BlockDevicePartition) {
-                .byte_offset = mbr.partition_table[i].lba_partition_start * BLOCK_DEVICE_READ_SIZE,
-                .byte_length = mbr.partition_table[i].partition_sector_count * BLOCK_DEVICE_READ_SIZE,
-            };
-            result.num_partitions++;
-        }
-    }
+//     if(mbr.bootsector_signature == 0xAA55) {
+//         //MBR or fat, for sure
+//         //TODO try to exclude FAT using heuristics
+//         for(int i=0;i<4;i++) {
+//             if(result.num_partitions >= MAX_PARTITIONS) HCF
+//             if(mbr.partition_table[i].partition_sector_count == 0) break;
+//             result.partitions[result.num_partitions] = (struct BlockDevicePartition) {
+//                 .byte_offset = mbr.partition_table[i].lba_partition_start * BLOCK_DEVICE_READ_SIZE,
+//                 .byte_length = mbr.partition_table[i].partition_sector_count * BLOCK_DEVICE_READ_SIZE,
+//             };
+//             result.num_partitions++;
+//         }
+//     }
 
-    block_devices[next_free_block_device++] = result;
-}
+//     block_devices[next_free_block_device++] = result;
+// }
 
 void get_block_device(struct VNodeData inode_num, struct BlockDevice** blk_out, struct BlockDevicePartition* part_out) {
     if(inode_num.mount_id != 0) HCF

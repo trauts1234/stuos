@@ -11,6 +11,7 @@
 // This will be called by drivers once they are set up
 void fs_dev_add_block_device(
     void* driver_private,
+    uint64_t size_bytes,
     void (*block_read)(void* driver_private, uint64_t sector_number, uint8_t output[BLOCK_DEVICE_READ_SIZE]),
     void (*block_write)(void* driver_private, uint64_t sector_number, uint8_t input[BLOCK_DEVICE_READ_SIZE])
 );
