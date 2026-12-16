@@ -430,6 +430,7 @@ void initialise_msd(struct xHCIData *xhci, uint8_t slot_number, struct ExternCon
 
     fs_dev_add_block_device(
         msd,
+        (msd->last_lba+1) * 512,
         block_read,
         block_write
     );

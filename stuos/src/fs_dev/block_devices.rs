@@ -95,6 +95,53 @@ pub(crate) extern "C" fn blockdev_write_file(
     num_bytes
 }
 
+pub(crate) extern "C" fn blockdev_read_file(
+    id: VNodeData,
+    offset: off_t,
+    output_buf: *mut (),
+    num_bytes: usize,
+) -> isize {
+    assert!(id.mount_id == 0);
+    if num_bytes == 0 {
+        return 0;
+    }
+
+    let devs = DEVICES.lock();
+    let (blk, part) = get_block_device(&devs, id.inode);
+
+    //make offset into the partition relative to the whole disk
+    let offset = offset.strict_add_unsigned(part.byte_offset);
+    let offset = u64::try_from(offset).expect("block device read offset must be nonnegative");
+    let mut sector_number = offset / BLOCK_DEVICE_READ_SIZE;
+    let mut offset_in_sector = (offset % BLOCK_DEVICE_READ_SIZE) as usize;
+    let mut bytes_read = 0;
+
+    while bytes_read < num_bytes {
+        let mut data = [0u8; BLOCK_DEVICE_READ_SIZE as usize];
+        unsafe {
+            (blk.block_read)(blk.driver_private, sector_number, data.as_mut_ptr());
+        }
+
+        let bytes_to_read = core::cmp::min(
+            BLOCK_DEVICE_READ_SIZE as usize - offset_in_sector,
+            num_bytes - bytes_read,
+        );
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                data.as_ptr().add(offset_in_sector),
+                output_buf.cast::<u8>().add(bytes_read),
+                bytes_to_read,
+            );
+        }
+
+        bytes_read += bytes_to_read;
+        sector_number += 1;
+        offset_in_sector = 0;
+    }
+
+    isize::try_from(bytes_read).expect("block device read length exceeds isize")
+}
+
 fn get_block_device<'a>(devices: &'a spin::MutexGuard<'a, Vec<Device>>, inode: u64) -> (&'a BlockDevice, &'a Partition) {
     let blk = &devices[(inode >> 16) as usize];
     match blk {

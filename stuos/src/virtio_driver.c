@@ -268,5 +268,6 @@ void initialise_virtio(struct PciConfigurationHeader header, struct BarInfo bar_
     out8(bar_port + DEVICE_STATUS_OFF, DEVICE_STATUS_ACKNOWLEDGE | DEVICE_STATUS_DRIVER | DEVICE_STATUS_DRIVER_OK);
     spin_wait();
 
-    fs_dev_add_block_device(dev_data, virtio_block_read, virtio_block_write);
+    HCF//TODO replace the 0 with size of disk
+    fs_dev_add_block_device(dev_data, 0, virtio_block_read, virtio_block_write);
 }
