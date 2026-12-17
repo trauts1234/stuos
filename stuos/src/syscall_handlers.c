@@ -3,7 +3,7 @@
 #include <uapi/stddef.h>
 #include <uapi/stdbool.h>
 #include "elf.h"
-#include "fs.h"
+#include "vfs/fs4.h"
 #include "memory.h"
 #include "debugging.h"
 #include <uapi/syscalls.h>

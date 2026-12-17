@@ -3,7 +3,7 @@ use core::ffi::CStr;
 use alloc::vec::Vec;
 use spin::Mutex;
 
-use crate::{vfs::fs2::VNode, kern_std::path::Path, println};
+use crate::{kern_std::path::Path, println, vfs::fs4::VNode};
 
 const DEBUG_MOUNTING: bool = false;
 

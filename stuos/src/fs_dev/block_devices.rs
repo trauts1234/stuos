@@ -2,9 +2,19 @@ use core::{ffi::c_void, mem};
 
 use alloc::vec::Vec;
 
-use crate::{fs_dev::filesystem::{DEVICES, Device}, rs_uapi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs2::VNodeData};
+use crate::{fs_dev::filesystem::{DEVICES, Device}, rs_uapi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs4::{VNodeData, VNodeOps}};
 
 const BLOCK_DEVICE_READ_SIZE: u64 = 512;
+
+pub const BLOCK_OPERATIONS: VNodeOps = VNodeOps {
+    stat_file: Some(blockdev_stat),
+    read_dirents: None,
+    write_file: Some(blockdev_write_file),
+    read_file: Some(blockdev_read_file),
+    create_inode: None,
+    ftruncate: None,
+    isatty: false,
+};
 
 pub type BlockRead = unsafe extern "C" fn(
     driver_private: *mut core::ffi::c_void,

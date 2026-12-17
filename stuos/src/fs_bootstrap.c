@@ -1,4 +1,4 @@
-#include "fs.h"
+#include "vfs/fs4.h"
 #include "debugging.h"
 #include "kern_libc.h"
 #include <uapi/stat.h>
@@ -26,6 +26,11 @@ static struct stat tmpfs_stat_file(struct VNodeData id) {
     HCF
 }
 
+static const struct VNodeOps TMPFS_DEV_OPERATIONS = {
+    .stat_file = tmpfs_stat_file,
+    .isatty = false,
+};
+
 static size_t tmpfs_read_dirents(struct VNodeData, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
     struct dirent dirents[] = {
         [0] = {
@@ -39,7 +44,7 @@ static size_t tmpfs_read_dirents(struct VNodeData, size_t dirent_index, struct d
                 .inode = TMPFS_DEV,
                 .mount_id = 0
             },
-            .stat_file = tmpfs_stat_file
+            .operations = &TMPFS_DEV_OPERATIONS
         }
     };
 
@@ -56,6 +61,12 @@ static size_t tmpfs_read_dirents(struct VNodeData, size_t dirent_index, struct d
     return i;
 }
 
+static const struct VNodeOps TMPFS_ROOT_OPERATIONS = {
+    .stat_file = tmpfs_stat_file,
+    .read_dirents = tmpfs_read_dirents,
+    .isatty = false,
+};
+
 void mount_bootstrap() {
     vfs_add_mount("/",
         (struct VNode) {
@@ -63,8 +74,7 @@ void mount_bootstrap() {
                 .inode = ROOT_INODE_NUM,
                 .mount_id = 0
             },
-            .read_dirents = tmpfs_read_dirents,
-            .stat_file = tmpfs_stat_file,
+            .operations = &TMPFS_ROOT_OPERATIONS,
         }
     );
 }

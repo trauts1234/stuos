@@ -1,5 +1,4 @@
-use core::{ffi::CStr, hash::Hash};
-
+use core::{ffi::{CStr, c_char, c_int}, mem::MaybeUninit, ptr};
 use alloc::ffi::CString;
 use thiserror::Error;
 
@@ -7,93 +6,80 @@ use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::
 
 const DEBUG_VFS: bool = false;
 
-#[doc = " Represents an abstract node in the filesystem, which can be a file or directory"]
 #[repr(C)]
-// TODO just hash the VNodeData?
-#[derive(Debug, Copy, Clone, Eq, Default)]
-pub struct VNode {
-    pub id: VNodeData,
-    pub stat_file: ::core::option::Option<unsafe extern "C" fn(id: VNodeData) -> stat>,
-    #[doc = " This function reads directory entries, and fills dirent_buf and vnode_buf accordingly\n\n dirent_buf and/or vnode_buf can be NULL\n\n Returns the number of items put into dirent_buf and vnode_buf"]
-    pub read_dirents: ::core::option::Option<
-        unsafe extern "C" fn(
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct VNodeData {
+    #[doc = " Unique ID per file under a mount"]
+    pub inode: u64,
+    pub mount_id: u64,
+}
+
+pub type StatFile = unsafe extern "C" fn(id: VNodeData) -> stat;
+pub type ReadDirents = unsafe extern "C" fn(
             inode_num: VNodeData,
             dirent_index: usize,
             dirent_buf: *mut dirent,
             vnode_buf: *mut VNode,
             dirent_count: usize,
-        ) -> usize,
-    >,
-    #[doc = " This function should check that file is a valid file, then try to write data from `input_buf` to index `offset`\n\n Returns:\n number of bytes written"]
-    pub write_file: ::core::option::Option<
-        unsafe extern "C" fn(
+        ) -> usize;
+pub type WriteFile = unsafe extern "C" fn(
             inode_num: VNodeData,
             offset: off_t,
             input_buf: *const (),
             num_bytes: usize,
-        ) -> usize,
-    >,
-    #[doc = " This function should check that file is a valid file, then try to read `num_bytes` bytes into `out` at index in the file `offset`\n\n This operation is also valid for open directories, where the directory pretends to be a list of struct dirent. may crash if offset or num_bytes are not a multiple of sizeof(struct dirent)\n\n Returns:\n number of bytes read"]
-    pub read_file: ::core::option::Option<
-        unsafe extern "C" fn(
+        ) -> usize;
+pub type ReadFile = unsafe extern "C" fn(
             inode_num: VNodeData,
             offset: off_t,
             output_buf: *mut (),
             num_bytes: usize,
-        ) -> isize,
-    >,
-    #[doc = " This function should check that `parent` is a directory node, then create a new inode of type `new_inode_type`, returning the VNode that was created into out.\n parent.inode_number == 0 means that there is no parent, and the inode that is created is the root node\n `name` is cloned\n\n Returns:\n 0 on success"]
-    pub create_inode: ::core::option::Option<
-        unsafe extern "C" fn(
+        ) -> isize;
+pub type CreateInode = unsafe extern "C" fn(
             parent_inode_num: VNodeData,
             new_inode_type: mode_t,
-            name: *const ::core::ffi::c_char,
-        ) -> ::core::ffi::c_int,
-    >,
-    #[doc = " This function should check that file is a valid file, then either truncate data or zero-extend to len bytes"]
-    pub ftruncate:
-        ::core::option::Option<unsafe extern "C" fn(inode_num: VNodeData, len: usize)>,
+            name: *const c_char,
+        ) -> c_int;
+pub type FTruncate = unsafe extern "C" fn(inode_num: VNodeData, len: usize);
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct VNodeOps {
+    pub stat_file: Option<StatFile>,
+
+    pub read_dirents: Option<ReadDirents>,
+
+    pub write_file: Option<WriteFile>,
+
+    pub read_file: Option<ReadFile>,
+
+    pub create_inode: Option<CreateInode>,
+
+    pub ftruncate: Option<FTruncate>,
+
+    pub isatty: bool
 }
 
-impl Hash for VNode {
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
-        self.stat_file.hash(state);
-        self.read_dirents.hash(state);
-        self.write_file.hash(state);
-        self.read_file.hash(state);
-        self.create_inode.hash(state);
-        self.ftruncate.hash(state);
-    }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct VNode {
+    pub id: VNodeData,
+    pub operations: &'static VNodeOps
 }
+
 impl PartialEq for VNode {
-    #[allow(unpredictable_function_pointer_comparisons)]
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id &&
-        self.stat_file == other.stat_file && self.read_dirents == other.read_dirents && self.write_file == other.write_file && self.read_file == other.read_file && self.create_inode == other.create_inode && self.ftruncate == other.ftruncate
+        self.id == other.id && ptr::eq(self.operations, other.operations)
     }
 }
-
-impl VNode {
-    pub fn is_null(&self) -> bool {
-        return true &&
-            self.id.inode == 0 &&
-            self.id.mount_id == 0 &&
-            self.read_dirents.is_none() &&
-            self.write_file.is_none() &&
-            self.read_file.is_none() &&
-            self.create_inode.is_none() &&
-            self.stat_file.is_none();
-    }
-}
+impl Eq for VNode {}
 
 fn directory_lookup(dir: &VNode, name: &str) -> Result<VNode, ()> {
-    let mut vnode_buf = VNode::default();
+    let mut vnode_buf = MaybeUninit::uninit();
     let mut dirent_buf = dirent { d_ino: 0, d_type: 0, d_name: [0;_] };
 
     let mut offset = 0usize;
     loop {
-        let count = unsafe { dir.read_dirents.unwrap()(dir.id, offset, &raw mut dirent_buf, &raw mut vnode_buf, 1) };
+        let count = unsafe { (dir.operations.read_dirents.unwrap())(dir.id, offset, &raw mut dirent_buf, vnode_buf.as_mut_ptr(), 1) };
         if count == 0 {
             return Err(());//not found
         }
@@ -101,18 +87,10 @@ fn directory_lookup(dir: &VNode, name: &str) -> Result<VNode, ()> {
         let item_name = unsafe { CStr::from_ptr(dirent_buf.d_name.as_ptr()) };
         if DEBUG_VFS {println!("in directory lookup searching for {}, found {:?}", name, item_name)};
         if item_name.to_str().unwrap() == name {
-            return Ok(vnode_buf)
+            return Ok(unsafe { vnode_buf.assume_init() })
         }
         offset += count;
     }
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
-pub struct VNodeData {
-    #[doc = " Unique ID per file under a mount"]
-    pub inode: u64,
-    pub mount_id: u64,
 }
 
 #[unsafe(no_mangle)]
@@ -182,7 +160,7 @@ pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNo
                 let mode = if open_flags.o_directory {S_IFDIR} else {S_IFREG};
                 //TODO last_segment.as_ptr() doesn't give a pointer to a C string, so stuff breaks. try casting to c string then making pointer
                 let last_segment_cstr = CString::new(last_segment).unwrap();
-                let return_value = unsafe { parent.create_inode.unwrap()(parent.id, mode.try_into().unwrap(), last_segment_cstr.as_ptr() as *const i8) };
+                let return_value = unsafe { (parent.operations.create_inode.unwrap())(parent.id, mode.try_into().unwrap(), last_segment_cstr.as_ptr() as *const i8) };
                 assert!(return_value == 0);//TODO error handling
                 directory_lookup(&parent, last_segment).unwrap()//ditto
             } else {
@@ -192,13 +170,13 @@ pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNo
         }
     };
 
-    let stat_data = unsafe { resolved.stat_file.unwrap()(resolved.id) };
+    let stat_data = unsafe { (resolved.operations.stat_file.unwrap())(resolved.id) };
     if ((stat_data.st_mode as i32 & S_IFMT) == S_IFDIR) != open_flags.o_directory {
         return Err(VfsGetError::ENotDir)
     }
     if open_flags.o_trunc {
         assert!((stat_data.st_mode as i32 & S_IFMT) == S_IFREG);//tried to open_clear a non-file
-        unsafe {resolved.ftruncate.unwrap()(resolved.id, 0)};
+        unsafe {(resolved.operations.ftruncate.unwrap())(resolved.id, 0)};
     }
 
     Ok(resolved)
