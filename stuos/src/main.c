@@ -65,7 +65,7 @@ void kmain(void) {
     syscall_init();
     initialise_pci();
     initialise_ps2();
-    mount_fat16(vfs_get("/", "/dev/blkAp1", 0), "/");
+    mount_fat16(vfs_get("/", "/dev/blk1p1", 0), "/");
 
     // struct VNode fuzz = vfs_get("/", "/bin/testing.out", 0);
     // const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"testing.out", "helloworld", NULL}, (char*[]){"PATH=/bin", NULL});

@@ -18,25 +18,26 @@ pub type BlockWrite = unsafe extern "C" fn(
     input: *const u8,
 );
 
+unsafe impl Send for Partition {}
+#[derive(Debug)]
 pub struct Partition {
-    pub byte_offset: u64,
-    pub byte_length: u64
-}
-
-unsafe impl Send for BlockDevice {}
-pub struct BlockDevice {
+    //shared between all of the same block device
     pub driver_private: *mut c_void,
     pub block_read: BlockRead,
     pub block_write: BlockWrite,
+    pub block_dev_num: u64,
 
-    //guaranteed to not be empty, since offset 0 length n to represent the whole drive is valid
-    pub partitions: Vec<Partition>
+    pub byte_offset: u64,
+    pub byte_length: u64,
+    pub partition_num: u64,
 }
+
+
 
 pub(crate) extern "C" fn blockdev_stat(id: VNodeData) -> stat {
     assert!(id.mount_id == 0);
     let devs = DEVICES.lock();
-    let (_, part) = get_block_device(&devs, id.inode);
+    let part = get_block_device(&devs, id.inode);
 
     stat {
         st_ino: id.inode,
@@ -59,7 +60,7 @@ pub(crate) extern "C" fn blockdev_write_file(
     }
 
     let devs = DEVICES.lock();
-    let (blk, part) = get_block_device(&devs, id.inode);
+    let part = get_block_device(&devs, id.inode);
 
     //make offset into the partition relative to the whole disk
     let offset = offset.strict_add_unsigned(part.byte_offset);
@@ -71,7 +72,7 @@ pub(crate) extern "C" fn blockdev_write_file(
     while bytes_written < num_bytes {
         let mut data = [0u8; BLOCK_DEVICE_READ_SIZE as usize];
         unsafe {
-            (blk.block_read)(blk.driver_private, sector_number, data.as_mut_ptr());
+            (part.block_read)(part.driver_private, sector_number, data.as_mut_ptr());
         }
 
         let bytes_to_write = core::cmp::min(
@@ -84,7 +85,7 @@ pub(crate) extern "C" fn blockdev_write_file(
                 data.as_mut_ptr().add(offset_in_sector),
                 bytes_to_write,
             );
-            (blk.block_write)(blk.driver_private, sector_number, data.as_ptr());
+            (part.block_write)(part.driver_private, sector_number, data.as_ptr());
         }
 
         bytes_written += bytes_to_write;
@@ -107,7 +108,7 @@ pub(crate) extern "C" fn blockdev_read_file(
     }
 
     let devs = DEVICES.lock();
-    let (blk, part) = get_block_device(&devs, id.inode);
+    let part = get_block_device(&devs, id.inode);
 
     //make offset into the partition relative to the whole disk
     let offset = offset.strict_add_unsigned(part.byte_offset);
@@ -119,7 +120,7 @@ pub(crate) extern "C" fn blockdev_read_file(
     while bytes_read < num_bytes {
         let mut data = [0u8; BLOCK_DEVICE_READ_SIZE as usize];
         unsafe {
-            (blk.block_read)(blk.driver_private, sector_number, data.as_mut_ptr());
+            (part.block_read)(part.driver_private, sector_number, data.as_mut_ptr());
         }
 
         let bytes_to_read = core::cmp::min(
@@ -142,15 +143,16 @@ pub(crate) extern "C" fn blockdev_read_file(
     isize::try_from(bytes_read).expect("block device read length exceeds isize")
 }
 
-fn get_block_device<'a>(devices: &'a spin::MutexGuard<'a, Vec<Device>>, inode: u64) -> (&'a BlockDevice, &'a Partition) {
-    let blk = &devices[(inode >> 16) as usize];
+fn get_block_device<'a>(devices: &'a spin::MutexGuard<'a, Vec<Device>>, inode: u64) -> &'a Partition {
+    let blk = &devices[inode as usize];
     match blk {
-        Device::Block(block_device) => (block_device, &block_device.partitions[(inode & 0xFFFF) as usize]),
+        Device::BlockPartition(p) => p,
         Device::TTYAlias => unreachable!(),
     }
 }
 
-pub fn read_mbr(first_sector: &[u8; 512]) -> impl Iterator<Item = Partition> {
+//returns iterator of (offset,length)
+pub fn read_mbr(first_sector: &[u8; 512]) -> impl Iterator<Item = (u64, u64)> {
     #[repr(C, packed)]
     pub struct PartitionEntry {
         pub drive_attributes: u8,
@@ -178,8 +180,8 @@ pub fn read_mbr(first_sector: &[u8; 512]) -> impl Iterator<Item = Partition> {
     .then_some(boot_sector.partition_table.iter())//only loop through the partition table if there is a MBR signature
     .into_iter().flatten()
     .take_while(|partition| partition.partition_sector_count != 0)//a zero sector count signifies end of list
-    .map(|partition| Partition {
-        byte_offset: partition.lba_partition_start as u64 * BLOCK_DEVICE_READ_SIZE,
-        byte_length: partition.partition_sector_count as u64 * BLOCK_DEVICE_READ_SIZE,
-    })
+    .map(|partition| (
+        partition.lba_partition_start as u64 * BLOCK_DEVICE_READ_SIZE,
+        partition.partition_sector_count as u64 * BLOCK_DEVICE_READ_SIZE
+    ))
 }

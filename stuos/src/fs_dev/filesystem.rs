@@ -1,14 +1,17 @@
-use core::{cmp::min, ffi::c_void, iter, mem, str::FromStr};
+use core::{ffi::c_void, iter, str::FromStr, sync::atomic::AtomicU64};
 
 use alloc::{ffi::CString, format, string::String, vec::Vec};
 use spin::Mutex;
 
-use crate::{fs_dev::block_devices::{BlockDevice, BlockRead, BlockWrite, Partition, blockdev_read_file, blockdev_stat, blockdev_write_file, read_mbr}, kern_std::path::Path, rs_uapi::syscalls::{DT_BLK, S_IFBLK, dirent, stat}, vfs::{fs2::{VNode, VNodeData}, mounting::rs_vfs_add_mount}};
+use crate::{fs_dev::block_devices::{BlockRead, BlockWrite, Partition, blockdev_read_file, blockdev_stat, blockdev_write_file, read_mbr}, kern_std::path::Path, println, rs_uapi::syscalls::{DT_BLK, dirent}, vfs::{fs2::{VNode, VNodeData}, mounting::rs_vfs_add_mount}};
 
 const DEV_ROOT_DIR_INODE: u64 = u64::MAX;
 
+static NEXT_BLOCKDEV_NUM: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug)]
 pub(crate) enum Device {
-    Block (BlockDevice),
+    BlockPartition(Partition),
     TTYAlias
 }
 
@@ -19,26 +22,30 @@ pub extern "C" fn fs_dev_add_block_device(driver_private: *mut c_void, size_byte
     let mut first_sector = [0u8; 512];
     unsafe { block_read(driver_private, 0, first_sector.as_mut_ptr()) };
 
-    let partitions: Vec<Partition> = iter::once(
-        Partition {
-            byte_offset: 0,
-            byte_length: size_bytes
-        })
-        .chain(read_mbr(&first_sector))
-        .collect();
+    let block_dev_num = NEXT_BLOCKDEV_NUM.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 
-    DEVICES.lock().push(Device::Block(BlockDevice{
-        driver_private,
-        block_read,
-        block_write,
-        partitions,
-    }));
+    let partitions = iter::once((0, size_bytes))
+        .chain(read_mbr(&first_sector))
+        .enumerate()
+        .map(|(i, (byte_offset, byte_length))| Device::BlockPartition(Partition {
+            driver_private,
+            block_read,
+            block_write,
+            block_dev_num,
+            byte_offset,
+            byte_length,
+            partition_num: i as u64,
+        }));
+
+    DEVICES.lock().extend(
+        partitions
+    );
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn devfs_init() {
     //push the default tty
-    DEVICES.lock().push(Device::TTYAlias);
+    // DEVICES.lock().push(Device::TTYAlias);
 
     rs_vfs_add_mount(
         Path::new("/dev").unwrap(),
@@ -76,35 +83,31 @@ extern "C" fn root_read_dirents(id: VNodeData, dirent_idx: usize, dirent_buf: *m
     let devices = DEVICES.lock();
 
     let mut current_count = 0;
-    for (dev_idx,dev) in devices.iter().enumerate().skip(dirent_idx) {
-
+    //loop through count items, from the dirent_idx'th one
+    for (dev_idx,dev) in devices.iter().enumerate().skip(dirent_idx).take(count) {
         match dev {
-            Device::Block(BlockDevice { partitions, .. }) => {
-                for (partition_num, _) in partitions.iter().enumerate() {
-                    let inode_num = dev_idx << 16 | partition_num;
-                    let partition_name = if partition_num == 0 {String::new()} else {format!("p{}", partition_num)};
-                    let name = format!("blk{dev_idx}{}", partition_name);
+            Device::BlockPartition(Partition { driver_private, block_read, block_write, block_dev_num, byte_offset, byte_length, partition_num }) => {
+                let partition_name = if *partition_num == 0 {String::new()} else {format!("p{}", partition_num)};
+                let name = format!("blk{}{}", block_dev_num, partition_name);
 
-                    if current_count >= count {return current_count}
-                    unsafe {
-                        dirent_buf.add(current_count).write(dirent {
-                            d_ino: inode_num as u64,
-                            d_type: DT_BLK as u8,
-                            d_name: string_to_char_array(&name),
-                        });
-                        vnode_buf.add(current_count).write(VNode {
-                            id: VNodeData { inode: inode_num as u64, mount_id: 0 },
-                            stat_file: Some(blockdev_stat),
-                            read_dirents: None,
-                            write_file: Some(blockdev_write_file),
-                            read_file: Some(blockdev_read_file),
-                            create_inode: None,
-                            ftruncate: None,
-                        })
-                    };
-                    current_count += 1;
-                }
-            },
+                unsafe {
+                    dirent_buf.add(current_count).write(dirent {
+                        d_ino: dev_idx as u64,
+                        d_type: DT_BLK as u8,
+                        d_name: string_to_char_array(&name),
+                    });
+                    vnode_buf.add(current_count).write(VNode {
+                        id: VNodeData { inode: dev_idx as u64, mount_id: 0 },
+                        stat_file: Some(blockdev_stat),
+                        read_dirents: None,
+                        write_file: Some(blockdev_write_file),
+                        read_file: Some(blockdev_read_file),
+                        create_inode: None,
+                        ftruncate: None,
+                    })
+                };
+                current_count += 1;
+            }
             Device::TTYAlias => {
                 todo!()
             },
