@@ -7,7 +7,7 @@ pub extern "C" fn remaining_init() -> ! {
 
     //mount the root drive
     let drive_block_device = vfs_get(&Path::root(), Path::new("/dev/blk1p1").unwrap(), OpenOptions { o_creat: false, o_directory: false, o_trunc: false }).unwrap();
-    unsafe { mount_fat16(drive_block_device, c"/".as_ptr()) };
+    mount_fat16(drive_block_device, Path::root());
 
     //start the init process
     let path = Path::new("/bin/stush").unwrap();

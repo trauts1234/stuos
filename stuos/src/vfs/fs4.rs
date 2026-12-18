@@ -1,4 +1,4 @@
-use core::{ffi::{CStr, c_char, c_int}, mem::MaybeUninit, ptr};
+use core::{ffi::{CStr, c_char, c_int, c_void}, mem::MaybeUninit, ptr};
 use alloc::ffi::CString;
 use thiserror::Error;
 
@@ -189,4 +189,14 @@ fn walk_path(mount_root: VNode, path: &Path) -> Result<VNode, PathWalkErr<'_>> {
     }
     if DEBUG_VFS {println!("successfully found inode {:?} for path {:?} under mount point {:?}", curr.id, path, mount_root)};
     Ok(curr)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn c_read_file(vnode: &VNode, offset: off_t, output_buf: *mut (), num_bytes: usize) -> isize {
+    unsafe { vnode.operations.read_file.unwrap()(vnode.id, offset, output_buf, num_bytes) }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn c_write_file(vnode: &VNode, offset: off_t, input_buf: *const (), num_bytes: usize) -> usize {
+    unsafe {vnode.operations.write_file.unwrap()(vnode.id, offset, input_buf, num_bytes)}
 }

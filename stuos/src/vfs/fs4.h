@@ -50,23 +50,25 @@ typedef void (*FTruncate)(
     size_t len
 );
 
-/* Struct definition */
-struct VNodeOps {
-    StatFile     stat_file;
-    ReadDirents  read_dirents;
-    WriteFile    write_file;
-    ReadFile     read_file;
-    CreateInode  create_inode;
-    FTruncate    ftruncate;
-    bool         isatty;
-};
+struct VNodeOps;
 
 struct VNode {
     struct VNodeData id;
     const struct VNodeOps *operations;
 };
 
-/// mounts filesystem_root on top of mount_against
-void vfs_add_mount(const char *mount_against, struct VNode filesystem_root);
+ssize_t c_read_file(
+    const struct VNode *vnode,
+    off_t offset,
+    void *output_buf,
+    size_t num_bytes
+);
+
+size_t c_write_file(
+    const struct VNode *vnode,
+    off_t offset,
+    const void *input_buf,
+    size_t num_bytes
+);
 
 #endif

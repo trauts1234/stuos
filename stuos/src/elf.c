@@ -83,7 +83,8 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, const char* const*argv, c
 
     //read the header from the file
     struct ElfFile header;
-    if(exe.operations->read_file(exe.id, 0, (uint8_t*)&header, sizeof(header)) != sizeof(header)) {HCF};
+    
+    if(c_read_file(&exe, 0, &header, sizeof(header)) != sizeof(header)) {HCF};
 
     const uint8_t expected_magic[4] = {0x7f, 'E', 'L', 'F'};
     if(memcmp(header.file_header, expected_magic, 4)) {
@@ -132,7 +133,7 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, const char* const*argv, c
     //read the program headers from disk
     uint64_t headers_num_bytes = header.program_header_table_num_entries * header.program_header_table_entry_size;
     struct ElfProgramHeader* prog_headers = malloc(headers_num_bytes);
-    if(exe.operations->read_file(exe.id, header.program_header_table_offset, (uint8_t*)prog_headers, headers_num_bytes) != headers_num_bytes) {HCF}
+    if(c_read_file(&exe, header.program_header_table_offset, prog_headers, headers_num_bytes) != headers_num_bytes) {HCF}
     for(size_t i=0; i<header.program_header_table_num_entries; i++) {
         const struct ElfProgramHeader curr_header = prog_headers[i];//get the i'th program header
 
@@ -147,7 +148,7 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, const char* const*argv, c
             size_t page_alloc_start = curr_header.p_vaddr & ~PAGE_MASK;//find the page containing p_vaddr
             size_t page_alloc_length = (curr_header.p_memsz + curr_header.p_vaddr - page_alloc_start + PAGE_SIZE-1) & ~PAGE_MASK;
             memory_map_builder_map_ram_to(virtual_memory_tracker, page_alloc_start, page_alloc_length, curr_header.flags & 0b1);
-            uint64_t read = exe.operations->read_file(exe.id, curr_header.p_offset, (uint8_t*)curr_header.p_vaddr, curr_header.p_filesz);//copy data from file
+            uint64_t read = c_read_file(&exe, curr_header.p_offset, (void*)curr_header.p_vaddr, curr_header.p_filesz);//copy data from file
             if(read != curr_header.p_filesz) HCF
             //zero the remaining data
             memset((void*)(curr_header.p_vaddr+curr_header.p_filesz), 0, curr_header.p_memsz - curr_header.p_filesz);
@@ -155,7 +156,7 @@ struct LoadedProgram instantiate_ELF(struct VNode exe, const char* const*argv, c
 
             case 3:
             char* data = malloc(1024);
-            exe.operations->read_file(exe.id, curr_header.p_offset, (void*)data, curr_header.p_filesz);
+            c_read_file(&exe, curr_header.p_offset, data, curr_header.p_filesz);
             printf("interpreter %s", data);
             HCF
 

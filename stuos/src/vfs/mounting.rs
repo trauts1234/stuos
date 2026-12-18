@@ -1,5 +1,3 @@
-use core::ffi::CStr;
-
 use alloc::vec::Vec;
 use spin::Mutex;
 
@@ -8,13 +6,6 @@ use crate::{kern_std::path::Path, println, vfs::fs4::VNode};
 const DEBUG_MOUNTING: bool = false;
 
 static MOUNTS: Mutex<Vec<(Path, VNode)>> = Mutex::new(Vec::new());
-
-#[unsafe(no_mangle)]
-pub extern "C" fn vfs_add_mount(mount_against: *const i8, filesystem_root: VNode) {
-    let mount_against = unsafe {CStr::from_ptr(mount_against)}.to_str().unwrap();
-    let mount_against = Path::new(mount_against).unwrap();
-    rs_vfs_add_mount(mount_against, filesystem_root);
-}
 
 pub fn rs_vfs_add_mount(mount_against: Path, filesystem_root: VNode) {
     assert!(mount_against.absolute());

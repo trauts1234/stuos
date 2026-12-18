@@ -9,6 +9,8 @@
 #include "kern_libc.h"
 #include <uapi/types.h>
 
+extern struct VNode fat_make_vnode(struct VNodeData id);
+
 struct __attribute__((packed)) Fat16Header {
     //The first three bytes EB 3C 90 disassemble to JMP SHORT 3C NOP. (The 3C value may be different.)
     // The reason for this is to jump over the disk format information (the BPB and EBPB).
@@ -228,13 +230,13 @@ static bool is_end_of_ll_num(uint16_t n) {
 static uint16_t read_fat(struct Fat16Volume *vol, uint16_t cluster_number) {
     if(is_invalid_cluster_num(cluster_number)) HCF
     uint16_t fat_data = 0;
-    vol->block_device.operations->read_file(vol->block_device.id, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, (uint8_t*)&fat_data, 2);
+    c_read_file(&vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &fat_data, 2);
     return fat_data;
 }
 //Write a file allocation table entry
 static void write_fat(struct Fat16Volume *vol, uint16_t cluster_number, uint16_t value) {
     if(is_invalid_cluster_num(cluster_number)) HCF
-    vol->block_device.operations->write_file(vol->block_device.id, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, (uint8_t*)&value, 2);
+    c_write_file(&vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &value, 2);
 }
 
 static uint16_t find_free_cluster_number(struct Fat16Volume *vol) {
@@ -257,7 +259,7 @@ static void write_to_root_dir(struct Fat16Volume *vol, uint64_t requested_offset
     //write must be in range
     if(requested_offset + num_bytes >= vol->number_of_sectors_root_directory*vol->bytes_per_sector) HCF
 
-    vol->block_device.operations->write_file(vol->block_device.id, root_dir_start_byte + requested_offset, input_buf, num_bytes);
+    c_write_file(&vol->block_device, root_dir_start_byte + requested_offset, input_buf, num_bytes);
 }
 
 // write to a file or directory
@@ -286,7 +288,7 @@ static void write_to_cluster_chain(struct Fat16Volume *vol, uint16_t cluster_num
             uint64_t num_bytes_to_read = num_bytes;
             if(num_bytes_to_read > available_bytes_in_cluster) num_bytes_to_read = available_bytes_in_cluster;
 
-            vol->block_device.operations->write_file(vol->block_device.id, src_addr, input_buf, num_bytes_to_read);
+            c_write_file(&vol->block_device, src_addr, input_buf, num_bytes_to_read);
             input_buf += num_bytes_to_read;
             num_bytes -= num_bytes_to_read;
         }
@@ -315,7 +317,7 @@ static void read_from_root_dir(struct Fat16Volume *vol, uint64_t requested_offse
     //read must be in range
     if(requested_offset + num_bytes >= vol->number_of_sectors_root_directory*vol->bytes_per_sector) HCF
 
-    vol->block_device.operations->read_file(vol->block_device.id, root_dir_start_byte + requested_offset, output_buf, num_bytes);
+    c_read_file(&vol->block_device, root_dir_start_byte + requested_offset, output_buf, num_bytes);
 }
 
 // offset, num_bytes, and cluster_number must be sanitised first, as this will crash or cause UB on reading past the end of file
@@ -346,7 +348,7 @@ static void read_from_cluster_chain(struct Fat16Volume *vol, uint16_t cluster_nu
             uint64_t num_bytes_to_read = num_bytes;
             if(num_bytes_to_read > available_bytes_in_cluster) num_bytes_to_read = available_bytes_in_cluster;
             
-            vol->block_device.operations->read_file(vol->block_device.id, src_addr, output_buf, num_bytes_to_read);
+            c_read_file(&vol->block_device, src_addr, output_buf, num_bytes_to_read);
             output_buf += num_bytes_to_read;
             num_bytes -= num_bytes_to_read;
         }
@@ -392,23 +394,7 @@ static void write_parent_dirent(struct Fat16Volume *vol, uint64_t inode_num, con
 
 }
 
-static struct stat stat_file(struct VNodeData inode_num);
-static ssize_t read_file(struct VNodeData inode_num, off_t offset, void* output_buf, size_t num_bytes);
-static size_t write_file(struct VNodeData inode_num, off_t offset, const void* input_buf, size_t num_bytes);
-static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type, const char *name);
-static void ftruncate(struct VNodeData inode_num, size_t len);
-static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count);
-
-static const struct VNodeOps FAT_OPERATIONS = {
-    .read_dirents = read_dirents,
-    .write_file = write_file,
-    .read_file = read_file,
-    .create_inode = create_inode,
-    .stat_file = stat_file,
-    .ftruncate = ftruncate,
-};
-
-static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
+size_t fat_read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
     uint64_t entries_read = 0;
     uint64_t entries_written = 0;
@@ -512,13 +498,10 @@ static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, stru
             }
             if(vnode_buf) {
 
-                *vnode_buf = (struct VNode) {
-                    .id = {
-                        .mount_id = inode_num.mount_id,
-                        .inode = make_inode(cluster_number, directory_i),
-                    },
-                    .operations = &FAT_OPERATIONS
-                };
+                *vnode_buf = fat_make_vnode((struct VNodeData) {
+                    .mount_id = inode_num.mount_id,
+                    .inode = make_inode(cluster_number, directory_i),
+                });
                 vnode_buf++;
             }
         }
@@ -529,7 +512,7 @@ static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, stru
     }
 }
 
-static struct stat stat_file(struct VNodeData inode_num) {
+struct stat fat_stat_file(struct VNodeData inode_num) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
 
     const uint16_t parent_cluster_num = get_parent_cluster_num(inode_num.inode);
@@ -555,15 +538,15 @@ static struct stat stat_file(struct VNodeData inode_num) {
     };
 }
 
-static ssize_t read_file(struct VNodeData inode_num, off_t offset, void* output_buf, size_t num_bytes) {
+ssize_t fat_read_file(struct VNodeData inode_num, off_t offset, void* output_buf, size_t num_bytes) {
     
-    if(S_ISDIR(stat_file(inode_num).st_mode)) {
+    if(S_ISDIR(fat_stat_file(inode_num).st_mode)) {
         if(offset % sizeof(struct dirent)) HCF
         if(num_bytes % sizeof(struct dirent)) HCF
         
         const uint64_t dirent_index = offset / sizeof(struct dirent);
         const uint64_t dirent_count = num_bytes / sizeof(struct dirent);
-        return read_dirents(inode_num, dirent_index, (struct dirent*)output_buf, NULL, dirent_count) * sizeof(struct dirent);
+        return fat_read_dirents(inode_num, dirent_index, (struct dirent*)output_buf, NULL, dirent_count) * sizeof(struct dirent);
     }
     
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
@@ -577,10 +560,10 @@ static ssize_t read_file(struct VNodeData inode_num, off_t offset, void* output_
     return num_bytes;
 }
 
-static size_t write_file(struct VNodeData inode_num, off_t offset, const void*input_buf, size_t num_bytes) {
+size_t fat_write_file(struct VNodeData inode_num, off_t offset, const void*input_buf, size_t num_bytes) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
 
-    if(S_ISDIR(stat_file(inode_num).st_mode)) {
+    if(S_ISDIR(fat_stat_file(inode_num).st_mode)) {
         //directories and root dir aren't writeable
         HCF
     }
@@ -607,10 +590,10 @@ static size_t write_file(struct VNodeData inode_num, off_t offset, const void*in
     return num_bytes;
 }
 
-static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type, const char *name) {
+int fat_create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type, const char *name) {
     struct Fat16Volume vol = all_fat_mounts[parent_inode_num.mount_id];
 
-    if(!S_ISDIR(stat_file(parent_inode_num).st_mode)) {
+    if(!S_ISDIR(fat_stat_file(parent_inode_num).st_mode)) {
         //can only create child of directory
         HCF
     }
@@ -712,10 +695,10 @@ static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type
     return 0;
 }
 
-static void ftruncate(struct VNodeData inode_num, size_t len) {
+void fat_ftruncate(struct VNodeData inode_num, size_t len) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
 
-    if(S_ISDIR(stat_file(inode_num).st_mode)) {
+    if(S_ISDIR(fat_stat_file(inode_num).st_mode)) {
         //directories and root dir aren't truncatable
         HCF
     }
@@ -751,9 +734,10 @@ static void ftruncate(struct VNodeData inode_num, size_t len) {
     //write the data
 }
 
-void mount_fat16(struct VNode block_device, const char* mount_name) {
+//returns the vnode data that needs function pointers attaching and will constitute the root directory
+struct VNodeData add_fat16_mount(struct VNode block_device) {
     struct Fat16Header hdr;
-    block_device.operations->read_file(block_device.id, 0, (uint8_t*)&hdr, sizeof(struct Fat16Header));
+    c_read_file(&block_device, 0, &hdr, sizeof(struct Fat16Header));
 
     if(hdr.reserved_sectors < 1) HCF
     if(hdr.number_of_root_directory_entries < 1) HCF
@@ -781,13 +765,8 @@ void mount_fat16(struct VNode block_device, const char* mount_name) {
     };
     all_fat_mounts[mount_id] = new_vol;
 
-    struct VNode mount_vnode = {
-        .id = {
-            .mount_id = mount_id,
-            .inode = make_inode(I_AM_ROOT_DIR, 0),
-        },
-        .operations = &FAT_OPERATIONS
+    return (struct VNodeData) {
+        .mount_id = mount_id,
+        .inode = make_inode(I_AM_ROOT_DIR, 0),
     };
-
-    vfs_add_mount(mount_name, mount_vnode);
 }

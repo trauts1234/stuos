@@ -13,7 +13,6 @@
 #include "tty.h"
 #include "pci.h"
 #include "fs_dev.h"
-#include "fs_fat.h"
 #include "apic.h"
 #include "processes.h"
 #include "init.h"
