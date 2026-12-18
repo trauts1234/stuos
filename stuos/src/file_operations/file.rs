@@ -1,6 +1,6 @@
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use crate::{file_operations::file_operations::{FileOperations, Whence}, vfs::fs2::VNode, rs_uapi::syscalls::off_t};
+use crate::{file_operations::file_operations::{FileOperations, Whence}, rs_uapi::syscalls::off_t, vfs::fs4::VNode};
 
 
 #[derive(Debug)]
@@ -17,19 +17,19 @@ impl OpenFile {
 
 impl FileOperations for OpenFile {
     fn read_nonblocking(&self, destination: *mut core::ffi::c_void, num_bytes: usize) -> Option<isize> {
-        let bytes_read = unsafe { self.data.read_file.unwrap()(self.data.id, self.offset.load(Ordering::Relaxed), destination as *mut (), num_bytes) };
+        let bytes_read = unsafe { (self.data.operations.read_file.unwrap())(self.data.id, self.offset.load(Ordering::Relaxed), destination as *mut (), num_bytes) };
         let offset_offset: off_t = bytes_read.try_into().unwrap();
         self.offset.fetch_add(offset_offset, Ordering::Relaxed);
         Some(bytes_read)
     }
 
     fn write(&self, src: *const core::ffi::c_void, num_bytes: usize) -> usize {
-        let bytes_written = unsafe { self.data.write_file.unwrap()(self.data.id, self.offset.load(Ordering::Relaxed), src as *mut (), num_bytes) };
+        let bytes_written = unsafe { (self.data.operations.write_file.unwrap())(self.data.id, self.offset.load(Ordering::Relaxed), src as *mut (), num_bytes) };
         bytes_written
     }
 
     fn lseek(&self, offset: off_t, whence: Whence) -> off_t {
-        let file_size = unsafe { self.data.stat_file.unwrap()(self.data.id).st_size };
+        let file_size = unsafe { (self.data.operations.stat_file.unwrap())(self.data.id).st_size };
         let attempt = match whence {
             Whence::SeekSet => offset,
             Whence::SeekCur => self.offset.load(Ordering::Relaxed) + offset,//TODO TOCTOU here?

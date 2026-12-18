@@ -3,7 +3,7 @@ use core::{ffi::c_void, iter, str::FromStr, sync::atomic::AtomicU64};
 use alloc::{ffi::CString, format, string::String, vec::Vec};
 use spin::Mutex;
 
-use crate::{fs_dev::block_devices::{BlockRead, BlockWrite, Partition, blockdev_read_file, blockdev_stat, blockdev_write_file, read_mbr}, kern_std::path::Path, println, rs_uapi::syscalls::{DT_BLK, dirent}, vfs::{fs2::{VNode, VNodeData}, mounting::rs_vfs_add_mount}};
+use crate::{fs_dev::{block_devices::{BLOCK_OPERATIONS, BlockRead, BlockWrite, Partition, read_mbr}, stdio::TTY_OPERATIONS}, kern_std::path::Path, rs_uapi::syscalls::{DT_BLK, dirent}, vfs::{fs4::{VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
 
 const DEV_ROOT_DIR_INODE: u64 = u64::MAX;
 
@@ -16,6 +16,17 @@ pub(crate) enum Device {
 }
 
 pub(crate) static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
+
+const DEV_ROOT_OPERATIONS: VNodeOps = VNodeOps {
+    stat_file: None,
+    read_dirents: Some(root_read_dirents),
+    write_file: None,
+    read_file: None,
+    create_inode: None,
+    ftruncate: None,
+    isatty: false,
+};
+
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fs_dev_add_block_device(driver_private: *mut c_void, size_bytes: u64, block_read: BlockRead, block_write: BlockWrite) {
@@ -54,12 +65,7 @@ pub extern "C" fn devfs_init() {
                 inode: DEV_ROOT_DIR_INODE,
                 mount_id: 0,
             },
-            stat_file: None,
-            read_dirents: Some(root_read_dirents),
-            write_file: None,
-            read_file: None,
-            create_inode: None,
-            ftruncate: None,
+            operations: &DEV_ROOT_OPERATIONS,
         }
     );
 }
@@ -98,18 +104,27 @@ extern "C" fn root_read_dirents(id: VNodeData, dirent_idx: usize, dirent_buf: *m
                     });
                     vnode_buf.add(current_count).write(VNode {
                         id: VNodeData { inode: dev_idx as u64, mount_id: 0 },
-                        stat_file: Some(blockdev_stat),
-                        read_dirents: None,
-                        write_file: Some(blockdev_write_file),
-                        read_file: Some(blockdev_read_file),
-                        create_inode: None,
-                        ftruncate: None,
+                        operations: &BLOCK_OPERATIONS,
                     })
                 };
                 current_count += 1;
             }
             Device::TTYAlias => {
-                todo!()
+                let inode_num = dev_idx << 16;
+                if current_count >= count {return current_count}
+                unsafe {
+                    dirent_buf.add(current_count).write(dirent {
+                        d_ino: inode_num as u64,
+                        d_type: 0,//TODO
+                        d_name: string_to_char_array("tty"),
+                    });
+                    vnode_buf.add(current_count).write(VNode {
+                        id: VNodeData { inode: inode_num as u64, mount_id: 0 },
+                        operations: &TTY_OPERATIONS,
+                        
+                    })
+                };
+                current_count += 1;
             },
         }
     }

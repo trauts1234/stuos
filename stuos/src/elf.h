@@ -1,6 +1,6 @@
 #ifndef ELF_H
 #define ELF_H
-#include "fs.h"
+#include "vfs/fs4.h"
 
 /// Generates an ELF, given a pointer to the file loaded in RAM, and allocates/sets up the correct structures in memory to make this ready to run
 /// 
