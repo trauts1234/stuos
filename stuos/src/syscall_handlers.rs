@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::allocate_ram_page, println, processes::{AllocateLimitResult, CancelledThread, ChildType, ForkedProgram, LoadedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, task_queue::ChildTaskTemplate, vfs::fs4::{OpenOptions, VNode, rs_vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file::OpenFile, file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, memory::allocate_ram_page, println, processes::{AllocateLimitResult, CancelledThread, ChildType, ForkedProgram, LoadedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::ENOMEM, limits::OPEN_MAX, page_size::PAGE_SIZE, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_HEAP_START_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GETRLIMIT_SYSCALL, GetCwdData, GetHeapStartData, GetPgrpData, GetPidData, GetRLimitData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, REQUEST_PAGE_SYSCALL, RLIMIT_DATA, ReadFDData, RequestPageData, SETRLIMIT_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SetRLimitData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, task_queue::ChildTaskTemplate, vfs::fs4::{OpenOptions, VNode, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -80,7 +80,7 @@ fn syscall_execve(data: ExecveData) -> ExecveData {
     let path = Path::new(filename).unwrap();
     let to_execute = {
         let q = queue();
-        rs_vfs_get(q.current().get_cwd(), path, OpenOptions {
+        vfs_get(q.current().get_cwd(), path, OpenOptions {
             o_creat: false,
             o_directory: false,
             o_trunc: false,
@@ -157,7 +157,7 @@ fn syscall_open_file(mut data: OpenFileData) -> OpenFileData {
     let cwd = q.current().get_cwd();
     let path = Path::new(path).unwrap();
     let open_flags = OpenOptions::from(data.open_flags);
-    let file = OpenFile::new(rs_vfs_get(cwd, path, open_flags).unwrap());
+    let file = OpenFile::new(vfs_get(cwd, path, open_flags).unwrap());
     let (fd_number, free_fd) = q.current_mut().find_free_fd(0).unwrap();
     *free_fd = Some(Rc::new(file));
     data.output_file_descriptor_number = fd_number.try_into().unwrap();
@@ -325,7 +325,7 @@ fn syscall_stat(mut data: StatData) -> StatData {
     if DEBUG_SYSCALLS {println!("syscall stat on {:?}", path);}
     let q = queue();
     let cwd = q.current().get_cwd();
-    let x = rs_vfs_get(cwd, path, OpenOptions {
+    let x = vfs_get(cwd, path, OpenOptions {
         o_creat: false,
         o_directory: false,
         o_trunc: false,

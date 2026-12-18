@@ -2,7 +2,7 @@ use core::{ffi::{CStr, c_char, c_int}, mem::MaybeUninit, ptr};
 use alloc::ffi::CString;
 use thiserror::Error;
 
-use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, scheduling::queue, vfs::mounting::rs_vfs_resolve_mount};
+use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::rs_vfs_resolve_mount};
 
 const DEBUG_VFS: bool = false;
 
@@ -122,7 +122,7 @@ impl From<i32> for OpenOptions {
         }
     }
 }
-pub fn rs_vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
+pub fn vfs_get(cwd: &Path, path: Path, open_flags: OpenOptions) -> Result<VNode, VfsGetError> {
     if DEBUG_VFS {println!("searching for {:?} with cwd {:?} - open flags {:?}", path, cwd, open_flags);}
     //resolve .. and .
     let full_path = path.resolve(cwd)?;
