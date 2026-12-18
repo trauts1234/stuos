@@ -7,6 +7,7 @@ use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ra
 const STACK_SIZE: usize = PAGE_SIZE * 16;
 
 #[derive(Debug)]
+#[repr(C)]
 pub struct LowerHalfMemoryMapBuilder {
     range_tracker: BTreeMap<usize, bool>,
     cr3: u64

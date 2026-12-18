@@ -26,7 +26,7 @@ fn run_rs_with_processor_state<T>(f: fn(input: T, processor_state: ProcessorStat
 extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_state: *const ProcessorState) {
     let processor_state = unsafe {processor_state.read()};
     match syscall_number {
-        HALT_SYSCALL => syscall_halt(unsafe {data.cast::<HaltSyscallData>().read()}),
+        HALT_SYSCALL => run_rs(syscall_halt, data),
         GET_UPTIME_MS_SYSCALL => run_rs(syscall_get_uptime_ms, data),
         REQUEST_PAGE_SYSCALL => run_rs(syscall_request_page, data),
         GET_HEAP_START_SYSCALL => run_rs(syscall_get_heap_start, data),
@@ -59,51 +59,51 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
 
         x => panic!("invalid syscall {}", x)
     }
+}
 
-    //TODO this is messy
-    fn copy_c_string_array(array: *const *mut i8) -> Vec<CString> {
-        let mut strings = Vec::new();
-        let mut index = 0;
-        loop {
-            let string = unsafe {array.add(index).read()};
-            if string.is_null() {
-                return strings;
-            }
-            strings.push(CString::new(unsafe {CStr::from_ptr(string)}.to_bytes()).unwrap());
-            index += 1;
+//TODO this is messy
+fn copy_c_string_array(array: *const *mut i8) -> Vec<CString> {
+    let mut strings = Vec::new();
+    let mut index = 0;
+    loop {
+        let string = unsafe {array.add(index).read()};
+        if string.is_null() {
+            return strings;
         }
-    }
-
-    fn syscall_execve(data: ExecveData) -> ExecveData {
-        let filename = unsafe {CStr::from_ptr(data.filename)}.to_str().unwrap();
-        if DEBUG_SYSCALLS {
-            println!("syscall execve: {}", filename);
-        }
-
-        let path = Path::new(filename).unwrap();
-        let to_execute = {
-            let q = queue();
-            rs_vfs_get(q.current().get_cwd(), path, OpenOptions {
-                o_creat: false,
-                o_directory: false,
-                o_trunc: false,
-            }).unwrap()
-        };
-
-        let argv = copy_c_string_array(data.argv);
-        let envp = copy_c_string_array(data.envp);
-        let mut argv_ptrs: Vec<_> = argv.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
-        let mut envp_ptrs: Vec<_> = envp.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
-        argv_ptrs.push(ptr::null_mut());
-        envp_ptrs.push(ptr::null_mut());
-
-        let loaded = unsafe {instantiate_ELF(to_execute, argv_ptrs.as_ptr(), envp_ptrs.as_ptr())};
-        replace_current_process(loaded);
-        run_next_task(ptr::null())
+        strings.push(CString::new(unsafe {CStr::from_ptr(string)}.to_bytes()).unwrap());
+        index += 1;
     }
 }
 
-fn syscall_halt(data: HaltSyscallData) -> ! {
+fn syscall_execve(data: ExecveData) -> ExecveData {
+    let filename = unsafe {CStr::from_ptr(data.filename)}.to_str().unwrap();
+    if DEBUG_SYSCALLS {
+        println!("syscall execve: {}", filename);
+    }
+
+    let path = Path::new(filename).unwrap();
+    let to_execute = {
+        let q = queue();
+        rs_vfs_get(q.current().get_cwd(), path, OpenOptions {
+            o_creat: false,
+            o_directory: false,
+            o_trunc: false,
+        }).unwrap()
+    };
+
+    let argv = copy_c_string_array(data.argv);
+    let envp = copy_c_string_array(data.envp);
+    let mut argv_ptrs: Vec<_> = argv.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
+    let mut envp_ptrs: Vec<_> = envp.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
+    argv_ptrs.push(ptr::null_mut());
+    envp_ptrs.push(ptr::null_mut());
+
+    let loaded = unsafe {instantiate_ELF(to_execute, argv_ptrs.as_ptr(), envp_ptrs.as_ptr())};
+    replace_current_process(loaded);
+    run_next_task(ptr::null())
+}
+
+fn syscall_halt(data: HaltSyscallData) -> HaltSyscallData {
     if DEBUG_SYSCALLS {println!("syscall halt: exit code {}", data.exit_code);}
     crate::scheduling::set_current_as_zombie(data.exit_code);
     run_next_task(ptr::null())

@@ -14,7 +14,6 @@ global apply_idt
 global syscall_init
 
 extern process_syscall
-extern syscall_stack_top
 
 %define KERN_CS 0x08
 %define KERN_SS 0x10
@@ -125,7 +124,7 @@ apply_idt:
 handle_syscall:
 
     mov rdx, rsp ; put user rsp in rdx
-    mov rsp, [syscall_stack_top] ; set stack to syscall stack
+    mov rsp, syscall_stack_top ; set stack to syscall stack
 
     ; set up the stack for iretq
     push USER_SS
@@ -195,3 +194,10 @@ syscall_init:
     mov eax, 1<<9; disable interrupts when calling a syscall
     wrmsr
     ret
+
+section .bss
+
+align 16
+syscall_stack:
+    resb 4096 * 4
+syscall_stack_top:
