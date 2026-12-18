@@ -398,11 +398,6 @@ static size_t write_file(struct VNodeData inode_num, off_t offset, const void* i
 static int create_inode(struct VNodeData parent_inode_num, mode_t new_inode_type, const char *name);
 static void ftruncate(struct VNodeData inode_num, size_t len);
 
-struct DirentAndVnode {
-    struct dirent directory_entry;
-    struct VNode vnode;
-};
-
 static size_t read_dirents(struct VNodeData inode_num, size_t dirent_index, struct dirent* dirent_buf, struct VNode* vnode_buf, size_t dirent_count) {
     struct Fat16Volume vol = all_fat_mounts[inode_num.mount_id];
     uint64_t entries_read = 0;
