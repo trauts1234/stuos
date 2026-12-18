@@ -26,8 +26,6 @@ struct LimitData {
     struct rlimit limit;
 };
 
-void set_init_process(struct LoadedProgram program);
-
 // pass NULL if you don't want to save the processor state, i.e after killing the current process or when no process has been started yet
 void run_next_task(const struct ProcessorState* const interrupted_processor_state) __attribute__((noreturn));
 

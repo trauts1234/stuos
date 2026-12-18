@@ -93,25 +93,6 @@ fn directory_lookup(dir: &VNode, name: &str) -> Result<VNode, ()> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn vfs_get(cwd_path: *const i8, path: *const i8, open_flags: i32) -> VNode {
-    let cwd_path = Path::new(
-        unsafe {CStr::from_ptr(cwd_path)}.to_str().unwrap()
-    ).unwrap();
-    let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
-    let path = Path::new(path).unwrap();
-    if DEBUG_VFS {println!("vfs_get on {:?}", path)};
-    rs_vfs_get(&cwd_path, path, open_flags.into()).unwrap()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn vfs_get_auto_cwd(path: *const i8, open_flags: i32) -> VNode {
-    let cwd_path = queue().current().get_cwd().clone();
-    let path = unsafe {CStr::from_ptr(path)}.to_str().unwrap();
-    let path = Path::new(path).unwrap();
-    rs_vfs_get(&cwd_path, path, open_flags.into()).unwrap()
-}
-
 #[derive(Error, Debug)]
 pub enum VfsGetError {
     #[error(transparent)]

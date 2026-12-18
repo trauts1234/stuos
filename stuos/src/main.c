@@ -7,7 +7,6 @@
 #include "limine.h"
 #include "limine_settings.h"
 #include "memory.h"
-#include "elf.h"
 #include "debugging.h"
 #include "ps2_driver.h"
 #include "scheduling.h"
@@ -17,6 +16,7 @@
 #include "fs_fat.h"
 #include "apic.h"
 #include "processes.h"
+#include "init.h"
 
 //assembly functions
 extern void loop_hlt();
@@ -65,13 +65,5 @@ void kmain(void) {
     syscall_init();
     initialise_pci();
     initialise_ps2();
-    mount_fat16(vfs_get("/", "/dev/blk1p1", 0), "/");
-
-    // struct VNode fuzz = vfs_get("/", "/bin/testing.out", 0);
-    // const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"testing.out", "helloworld", NULL}, (char*[]){"PATH=/bin", NULL});
-    struct VNode fuzz = vfs_get("/", "/bin/stush", 0);
-    const struct LoadedProgram elf = instantiate_ELF(fuzz, (char*[]){"stush", NULL}, (char*[]){"PATH=/bin", NULL});
-
-    set_init_process(elf);
-    run_next_task(NULL);
+    remaining_init();
 }

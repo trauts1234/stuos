@@ -19,3 +19,6 @@ mod physical_slab_allocation;
 mod limine_settings;
 mod limine;
 mod fs_dev;
+mod elf;
+mod init;
+mod fs_fat;

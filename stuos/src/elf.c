@@ -1,4 +1,3 @@
-#include "elf.h"
 #include "debugging.h"
 #include "vfs/fs4.h"
 #include "kern_libc.h"
@@ -49,7 +48,7 @@ struct ElfProgramHeader {
 ///Can also be used to set up environment variables, since they follow the same structure
 ///
 /// returns the number of args (argc)
-static uint64_t setup_args_for_new_process(LowerHalfMemoryMapBuilder* virtual_memory_tracker, char*const *argv, char*** output_allocated_argv) {
+static uint64_t setup_args_for_new_process(LowerHalfMemoryMapBuilder* virtual_memory_tracker, const char*const *argv, char*** output_allocated_argv) {
 
     //count args, and work out how much memory is required
     uint64_t argc;
@@ -80,7 +79,7 @@ static uint64_t setup_args_for_new_process(LowerHalfMemoryMapBuilder* virtual_me
     return argc;
 }
 
-struct LoadedProgram instantiate_ELF(struct VNode exe, char*const *argv, char*const *envp) {
+struct LoadedProgram instantiate_ELF(struct VNode exe, const char* const*argv, const char* const*envp) {
 
     //read the header from the file
     struct ElfFile header;
