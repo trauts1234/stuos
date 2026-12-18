@@ -5,8 +5,6 @@ use crate::{apic::get_uptime_ms, file_operations::{file::OpenFile, file_operatio
 const DEBUG_SYSCALLS: bool = false;
 
 unsafe extern "C" {
-    fn syscall_halt(data: *mut HaltSyscallData);
-    fn syscall_yield(data: *mut (), processor_state: *const ProcessorState);
     fn instantiate_ELF(exe: VNode, argv: *const *mut i8, envp: *const *mut i8) -> LoadedProgram;
 }
 
@@ -28,7 +26,7 @@ fn run_rs_with_processor_state<T>(f: fn(input: T, processor_state: ProcessorStat
 extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_state: *const ProcessorState) {
     let processor_state = unsafe {processor_state.read()};
     match syscall_number {
-        HALT_SYSCALL => unsafe {syscall_halt(data.cast())},
+        HALT_SYSCALL => syscall_halt(unsafe {data.cast::<HaltSyscallData>().read()}),
         GET_UPTIME_MS_SYSCALL => run_rs(syscall_get_uptime_ms, data),
         REQUEST_PAGE_SYSCALL => run_rs(syscall_request_page, data),
         GET_HEAP_START_SYSCALL => run_rs(syscall_get_heap_start, data),
@@ -54,7 +52,7 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         TCGETATTR_SYSCALL => todo!(),
         SETRLIMIT_SYSCALL => run_rs(syscall_setrlimit, data),
         GETRLIMIT_SYSCALL => run_rs(syscall_getrlimit, data),
-        YIELD_SYSCALL => unsafe {syscall_yield(data, &raw const processor_state)},
+        YIELD_SYSCALL => syscall_yield(processor_state),
         PTHREAD_CREATE_SYSCALL => run_rs(syscall_pthread_create, data),
         PTHREAD_EXIT_SYSCALL => run_rs(syscall_pthread_exit, data),
         PTHREAD_JOIN_SYSCALL => run_rs_with_processor_state(syscall_pthread_join, data, processor_state),
@@ -103,6 +101,17 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         replace_current_process(loaded);
         run_next_task(ptr::null())
     }
+}
+
+fn syscall_halt(data: HaltSyscallData) -> ! {
+    if DEBUG_SYSCALLS {println!("syscall halt: exit code {}", data.exit_code);}
+    crate::scheduling::set_current_as_zombie(data.exit_code);
+    run_next_task(ptr::null())
+}
+
+fn syscall_yield(processor_state: ProcessorState) -> ! {
+    if DEBUG_SYSCALLS {println!("syscall yield");}
+    run_next_task(&raw const processor_state)
 }
 
 fn syscall_get_uptime_ms(_: GetUptimeMsData) -> GetUptimeMsData {
