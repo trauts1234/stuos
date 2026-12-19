@@ -1,5 +1,6 @@
 #include "cpuid.h"
-#include "uapi/stdint.h"
+#include <uapi/stdint.h>
+#include <uapi/stdbool.h>
 
 struct CpuIdResult {
     uint32_t eax;

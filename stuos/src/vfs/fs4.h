@@ -3,52 +3,12 @@
 
 #include <uapi/stddef.h>
 #include <uapi/stdint.h>
-#include <uapi/stdbool.h>
 #include <uapi/types.h>
-#include <uapi/stat.h>
-#include <uapi/dirent.h>
 
 struct VNodeData {
     uint64_t inode;
     uint64_t mount_id;
 };
-
-struct VNode;
-
-typedef struct stat (*StatFile)(struct VNodeData id);
-
-typedef size_t (*ReadDirents)(
-    struct VNodeData inode_num,
-    size_t dirent_index,
-    struct dirent *dirent_buf,
-    struct VNode *vnode_buf,
-    size_t dirent_count
-);
-
-typedef size_t (*WriteFile)(
-    struct VNodeData inode_num,
-    off_t offset,
-    const void *input_buf,
-    size_t num_bytes
-);
-
-typedef ssize_t (*ReadFile)(
-    struct VNodeData inode_num,
-    off_t offset,
-    void *output_buf,
-    size_t num_bytes
-);
-
-typedef int (*CreateInode)(
-    struct VNodeData parent_inode_num,
-    mode_t new_inode_type,
-    const char *name
-);
-
-typedef void (*FTruncate)(
-    struct VNodeData inode_num,
-    size_t len
-);
 
 struct VNodeOps;
 
