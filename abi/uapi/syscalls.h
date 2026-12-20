@@ -22,18 +22,6 @@ struct GetUptimeMsData {
     uint64_t ms;
 };
 
-static const uint64_t REQUEST_PAGE_SYSCALL = 11;
-struct RequestPageData {
-    void* page_virt_addr;
-    //0, ENOMEM
-    int err;
-};
-
-static const uint64_t GET_HEAP_START_SYSCALL = 12;
-struct GetHeapStartData {
-    void* output;
-};
-
 static const uint64_t WRITE_FD_SYSCALL = 13;
 struct WriteFDData {
     int file_descriptor_number;
@@ -184,18 +172,6 @@ struct TcGetAttrData {
     int err;
 };
 
-static const uint64_t SETRLIMIT_SYSCALL = 33;
-struct SetRLimitData {
-    int resource;
-    struct rlimit limit;
-};
-
-static const uint64_t GETRLIMIT_SYSCALL = 34;
-struct GetRLimitData {
-    int resource;
-    struct rlimit limit;
-};
-
 static const uint64_t YIELD_SYSCALL = 35;
 
 static const uint64_t PTHREAD_CREATE_SYSCALL = 36;
@@ -216,6 +192,12 @@ static const uint64_t PTHREAD_JOIN_SYSCALL = 38;
 struct PThreadJoinData {
     pthread_t tid;
     void **retval;
+};
+
+static const uint64_t SBRK_SYSCALL = 39;
+struct SbrkData {
+    intptr_t increment;
+    void* output;
 };
 
 #endif

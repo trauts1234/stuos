@@ -1,8 +1,8 @@
-use core::ffi::c_void;
+use core::{ffi::c_void, ops::Div};
 
 use alloc::{boxed::Box, collections::BTreeMap};
 
-use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ram_pages, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, rs_uapi::page_size::{LOWER_HALF, PAGE_SIZE}};
+use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ram_pages, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, rs_uapi::page_size::{LOWER_HALF, PAGE_MASK, PAGE_SIZE}};
 
 const STACK_SIZE: usize = PAGE_SIZE * 16;
 
@@ -103,10 +103,12 @@ pub struct LowerHalfMemoryMap {
     range_tracker: BTreeMap<usize, bool>,
     //where the heap starts
     heap_start: *mut (),
-    //where the current heap end is (points into the first unallocated page)
+    //where the current heap end is (points into unused space)
     brk: *mut (),
     cr3: u64,
 }
+
+unsafe impl Send for LowerHalfMemoryMap {}
 
 impl Drop for LowerHalfMemoryMap {
     fn drop(&mut self) {
@@ -209,9 +211,41 @@ impl LowerHalfMemoryMap {
         });
     }
 
-    //todo brk/sbrk instead of this
-    pub fn get_heap_start(&self) -> *mut () {
-        self.heap_start
+    pub fn get_brk(&self) -> *mut () {
+        self.brk
+    }
+    pub fn increase_brk(&mut self, increase: usize) {
+        assert!(increase != 0);
+        let curr_brk = self.brk as usize;
+        let new_brk = curr_brk.strict_add(increase);
+
+        //page boundaries strictly before brk = ceil_div(brk, PAGE_SIZE)
+        //page boundaries strictly before brk+offset = ceil_div(brk+offset, PAGE_SIZE)
+        //page boundaries in [brk, brk+offset) = the difference between the above
+        let num_pages = new_brk.div_ceil(PAGE_SIZE) - curr_brk.div_ceil(PAGE_SIZE);
+        
+        let current_break_rounded_up = ((curr_brk + PAGE_MASK) & !PAGE_MASK) as *mut ();
+
+        unsafe { allocate_ram_pages(current_break_rounded_up.cast(), num_pages, false) };
+        
+        self.brk = new_brk as *mut ();
+    }
+    pub fn decrease_brk(&mut self, decrease: usize) {
+        assert!(decrease != 0);
+        let curr_brk = self.brk as usize;
+        let new_brk = curr_brk.strict_sub(decrease);
+        assert!(new_brk >= self.heap_start as usize);
+
+        //page boundaries strictly before brk = ceil_div(brk, PAGE_SIZE)
+        //page boundaries strictly before brk-offset = ceil_div(brk-offset, PAGE_SIZE)
+        //page boundaries in [brk, brk+offset) = the difference between the above
+        let num_pages = curr_brk.div_ceil(PAGE_SIZE) - new_brk.div_ceil(PAGE_SIZE);
+        
+        let new_break_rounded_up = ((new_brk + PAGE_MASK) & !PAGE_MASK) as *mut ();
+
+        unsafe { deallocate_ram_pages(new_break_rounded_up.cast(), num_pages) };
+        
+        self.brk = new_brk as *mut ();
     }
 
     ///Returns a pointer to the high address (bottom of the stack)

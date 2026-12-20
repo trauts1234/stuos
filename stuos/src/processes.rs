@@ -20,51 +20,6 @@ impl Default for rlimit {
     }
 }
 
-#[derive(Default, Clone, Copy, Debug)]
-#[repr(C)]
-pub struct LimitData {
-    pub current_value: rlim_t,
-    pub limit: rlimit,
-}
-
-pub enum AllocateLimitResult<S, E> {
-    //limit usage was increased, and closure was successful
-    Success(S),
-    //limit was hit, and closure wasn't run
-    AboveLimit,
-    //limit left unchanged as closure failed
-    Error(E),
-}
-
-impl LimitData {
-    pub fn try_allocate<S, E, F>(&mut self, increase: rlim_t, f: F) -> AllocateLimitResult<S, E>
-    where
-        F: FnOnce() -> Result<S, E>,
-    {
-        let new_value = self.current_value.checked_add(increase).unwrap();
-
-        if new_value > self.limit.rlim_cur {
-            AllocateLimitResult::AboveLimit
-        } else {
-            //limit can be raised, so try and run the closure
-            match f() {
-                Ok(x) => {
-                    self.current_value = new_value;
-                    AllocateLimitResult::Success(x)
-                }
-                Err(x) => AllocateLimitResult::Error(x),
-            }
-        }
-    }
-    pub fn try_update(&mut self, new_limit: &rlimit) {
-        assert!(new_limit.rlim_max <= self.limit.rlim_max);
-        self.limit.rlim_max = new_limit.rlim_max;
-
-        assert!(new_limit.rlim_cur <= self.limit.rlim_max);
-        self.limit.rlim_cur = new_limit.rlim_cur;
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum ChildType {
     WithPgrp(Pid),
@@ -117,7 +72,6 @@ pub struct ForkedProgram {
     pub calling_thread: Thread,
     //must be absolute and resolved
     pub cwd: Path,
-    pub memory_limit: LimitData,
     pub memory_map: LowerHalfMemoryMap
 }
 
@@ -131,7 +85,6 @@ impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
             file_descriptors: self.file_descriptors,
             threads: TaskQueue::new_with_one(self.calling_thread),
             cwd: self.cwd,
-            memory_limit: self.memory_limit,
             memory_map: self.memory_map,
         }
     }
@@ -146,26 +99,6 @@ pub struct LoadedProgram {
 }
 
 impl InitTaskTemplate<AliveProcess> for LoadedProgram {
-    // fn spawn_with_parent(self, parent: &AliveProcess, parent_id: Pid) -> AliveProcess {
-        // unreachable!("TODO this is unreachable right?");
-        // let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
-        // let initial_thread = ThreadTemplate {
-        //     rip: self.rip,
-        //     stack_top: memory_map.allocate_stack() as u64,
-        //     integer_args: self.integer_args,
-        // };
-        // AliveProcess {
-        //     identity: ProcessIdentity {
-        //         pgrp: parent.identity.pgrp,
-        //         ppid: parent_id,
-        //     },
-        //     file_descriptors: parent.file_descriptors.clone(),
-        //     cwd: parent.cwd.clone(),
-        //     memory_limit: parent.memory_limit,
-        //     threads: TaskQueue::new_with_one(initial_thread),
-        //     memory_map
-        // }
-    // }
 
     fn spawn(self) -> AliveProcess {
         let mut memory_map = unsafe { Box::from_raw(self.memory_map_builder).build() };
@@ -178,7 +111,6 @@ impl InitTaskTemplate<AliveProcess> for LoadedProgram {
             identity: ProcessIdentity { pgrp: 1, ppid: 0 },
             file_descriptors: [const { None }; _],
             cwd: Path::root(),
-            memory_limit: Default::default(),
             threads: TaskQueue::new_with_one(initial_thread),
             memory_map
         }
@@ -291,9 +223,11 @@ pub struct AliveProcess {
     //TODO signals
     //must be absolute and resolved
     cwd: Path,
-    pub memory_limit: LimitData,
     pub memory_map: LowerHalfMemoryMap
 }
+
+//TODO the problems is that someone could clone a file descriptor's Rc, then move the copy somewhere else, drop it, and potentially corrupt the reference count
+unsafe impl Send for AliveProcess {}
 
 impl AliveProcess {
     pub fn replace(&mut self, program: LoadedProgram) {
@@ -307,7 +241,6 @@ impl AliveProcess {
             identity: self.identity.clone(),
             file_descriptors: self.file_descriptors.clone(),
             cwd: self.cwd.clone(),
-            memory_limit: self.memory_limit,
             threads: TaskQueue::new_with_one(initial_thread),
             memory_map
         }
@@ -333,19 +266,6 @@ impl AliveProcess {
             }
         }
         Err(())
-    }
-
-    pub fn rlimit_mut(&mut self, resource: i32) -> &mut LimitData {
-        match resource.try_into().unwrap() {
-            RLIMIT_DATA => &mut self.memory_limit,
-            x => panic!("invalid resource {}", x),
-        }
-    }
-    pub fn rlimit(&self, resource: i32) -> &LimitData {
-        match resource.try_into().unwrap() {
-            RLIMIT_DATA => &self.memory_limit,
-            x => panic!("invalid resource {}", x),
-        }
     }
 
     pub fn poll2<'a>(&'a mut self, zombie_children: impl Iterator<Item = (Pid, &'a ZombieProcess)>) -> PollResult {
@@ -400,8 +320,6 @@ impl AliveProcess {
     }
 }
 
-//can I be sure this send is OK? perhaps heap_start should just be usize
-unsafe impl Send for AliveProcess {}
 
 pub struct ZombieProcess {
     pub identity: ProcessIdentity,

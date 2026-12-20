@@ -1401,6 +1401,7 @@ unsafe extern "C" {
     pub fn allocate_ram_page(virtual_addr: *mut ::core::ffi::c_void, can_execute: bool);
 }
 unsafe extern "C" {
+    #[doc = " num_pages=0 is valid"]
     pub fn allocate_ram_pages(
         virtual_addr: *mut ::core::ffi::c_void,
         num_pages: usize,

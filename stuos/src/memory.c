@@ -346,7 +346,7 @@ void allocate_ram_pages(void *virtual_addr, size_t num_pages, bool can_execute) 
     }
 }
 
-void deallocate_page(void* virtual_addr) {
+static void deallocate_ram_page(void* virtual_addr) {
     union PointerBitmap virt_addr_bitmap;
     virt_addr_bitmap.raw_ptr = virtual_addr;
 
@@ -392,7 +392,7 @@ void deallocate_page(void* virtual_addr) {
 
 void deallocate_ram_pages(void *virtual_addr, size_t num_pages) {
     for(void* curr = virtual_addr; curr - virtual_addr < num_pages*PAGE_SIZE; curr += PAGE_SIZE) {
-        deallocate_page(curr);
+        deallocate_ram_page(curr);
     }
 }
 

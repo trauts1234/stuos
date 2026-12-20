@@ -19,7 +19,6 @@
 #include "mbrtowc_test.h"
 #include "mbsrtowcs_test.h"
 #include "strtod_test.h"
-#include "rlim_test.h"
 #include "alloca_test.h"
 #include "strto_test.h"
 #include "pthread_test.h"
@@ -142,8 +141,6 @@ int main(int argc, char *argv[]) {
     assert(offsetof(struct {int a; int b;}, b) == sizeof(int));
     printf("running alloca test\n");
     alloca_test();
-    printf("running rlim test\n");
-    rlim_test();
     printf("running strtod test\n");
     strtod_test();
     printf("running setjmp test\n");

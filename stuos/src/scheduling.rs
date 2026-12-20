@@ -1,4 +1,4 @@
-use crate::{processes::{AliveProcess, LoadedProgram, PollResult, ProcessorState, ZombieProcess}, rs_uapi::types::Pid, task_queue::TaskQueue};
+use crate::{processes::{AliveProcess, LoadedProgram, PollResult, ProcessorState, ZombieProcess}, task_queue::TaskQueue};
 use spin::{Mutex, MutexGuard};
 
 unsafe extern "C" {
