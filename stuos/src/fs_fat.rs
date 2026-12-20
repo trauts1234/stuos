@@ -1,5 +1,7 @@
 use core::ffi::{c_char, c_int};
-use crate::{kern_std::path::Path, rs_uapi::syscalls::{dirent, mode_t, off_t, stat}, vfs::{fs4::{VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
+use alloc::boxed::Box;
+
+use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, kern_std::path::Path, rs_uapi::syscalls::{dirent, mode_t, off_t, stat}, vfs::{fs4::{VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
 
 unsafe extern "C" {
     fn add_fat16_mount(block_device: VNode) -> VNodeData;
@@ -35,12 +37,14 @@ unsafe extern "C" {
 const FAT_OPERATIONS: VNodeOps = VNodeOps {
     stat_file: Some(fat_stat_file),
     read_dirents: Some(fat_read_dirents),
-    write_file: Some(fat_write_file),
-    read_file: Some(fat_read_file),
     create_inode: Some(fat_create_inode),
     ftruncate: Some(fat_ftruncate),
-    isatty: false,
+    open: Some(fat_open)
 };
+
+fn fat_open(id: VNode) -> Box<dyn FileOperations> {
+    Box::new(OpenFile::new(id, fat_read_file, fat_write_file))
+}
 
 #[unsafe(no_mangle)]
 ///for internal use in the FAT filesystem only

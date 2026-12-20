@@ -26,7 +26,8 @@ pub fn rs_vfs_resolve_mount(path: &Path) -> Option<(Path, VNode)> {
     MOUNTS.try_lock().unwrap()
     .iter()
     .filter_map(|(p, v)| path.remove_prefix(p).ok().map(|rel| (rel, v)))//get only parent paths e.g get c/d for /a/b/c/d with mount /a/b
-    .max_by_key(|(p, _)| p.into_iter().count())//get the longest parent, since that is the mount point
+    .inspect(|(p,_)| if DEBUG_MOUNTING {println!("candidate mount point {}", p)})
+    .min_by_key(|(p, _)| p.into_iter().count())//get the mount point that provides the shortest remaining path since that is the longest parent
     .inspect(|(p,_)| if DEBUG_MOUNTING {println!("from best mount point, follow {:?}", p)})
     .map(|(p,v)| (p.clone(),v.clone()))
 }

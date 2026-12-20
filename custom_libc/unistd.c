@@ -123,6 +123,11 @@ int close(int fd) {
 
     do_syscall(&data, CLOSE_FD_SYSCALL);
 
+    if(data.err != 0) {
+        errno = data.err;
+        return -1;
+    }
+
     return 0;
 }
 

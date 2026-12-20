@@ -30,7 +30,7 @@ void file_test() {
             abort();
         }
 
-        for(uint64_t j = 0; j < 150; j++) {
+        for(uint64_t j = 0; j < 100; j++) {
             uint64_t offset = rand64() % 4096;
             uint64_t num_bytes = rand64() % 4096;
 

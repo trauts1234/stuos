@@ -7,7 +7,8 @@
 //the mode_t st_mode; attribute contains a set of permission flags and a file type number:
 
 /* File types.  */
-#define S_IFMT  070000 //all file-type flags or-ed together
+#define S_IFMT  070000 //all file-types or-ed together
+#define S_IFCHR 040000  /* Character device */
 #define	S_IFDIR	030000	/* Directory.  */
 #define	S_IFBLK	020000	/* Block device.  */
 #define	S_IFREG	010000	/* Regular file.  */
@@ -31,6 +32,7 @@
 #define S_IWOTH 02
 #define S_IXOTH 01
 
+#define S_ISCHR(m)   (((m) & S_IFMT) == S_IFCHR)
 #define S_ISDIR(m)   (((m) & S_IFMT) == S_IFDIR)
 #define S_ISBLK(m)   (((m) & S_IFMT) == S_IFBLK)
 #define S_ISREG(m)   (((m) & S_IFMT) == S_IFREG)

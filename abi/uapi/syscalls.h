@@ -72,6 +72,7 @@ struct LseekFDData {
 static const uint64_t CLOSE_FD_SYSCALL = 17;
 struct CloseFDData {
     int file_descriptor_number;
+    int err;
 };
 
 static const uint64_t FORK_SYSCALL = 18;

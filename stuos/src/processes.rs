@@ -1,7 +1,6 @@
 use crate::{
     file_operations::{
         file_operations::FileOperations,
-        stdio::{StdinFileOperations, StdoutFileOperations},
     }, kern_std::path::Path, rs_uapi::{
         limits::OPEN_MAX,
         syscalls::{RLIMIT_DATA, rlim_t, rlimit},
@@ -177,7 +176,7 @@ impl InitTaskTemplate<AliveProcess> for LoadedProgram {
         };
         AliveProcess {
             identity: ProcessIdentity { pgrp: 1, ppid: 0 },
-            file_descriptors: default_fd(),
+            file_descriptors: [const { None }; _],
             cwd: Path::root(),
             memory_limit: Default::default(),
             threads: TaskQueue::new_with_one(initial_thread),
@@ -407,16 +406,4 @@ unsafe impl Send for AliveProcess {}
 pub struct ZombieProcess {
     pub identity: ProcessIdentity,
     pub exit_code: u8,
-}
-
-fn default_fd() -> [Option<Rc<dyn FileOperations>>; OPEN_MAX] {
-    let mut result: [Option<Rc<dyn FileOperations>>; OPEN_MAX] = [const { None }; OPEN_MAX];
-    //stdin
-    result[0] = Some(Rc::new(StdinFileOperations {}));
-    //stdout
-    result[1] = Some(Rc::new(StdoutFileOperations {}));
-    //stderr
-    result[2] = Some(Rc::new(StdoutFileOperations {}));
-
-    result
 }

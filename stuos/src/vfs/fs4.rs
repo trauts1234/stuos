@@ -1,8 +1,8 @@
-use core::{ffi::{CStr, c_char, c_int, c_void}, mem::MaybeUninit, ptr};
-use alloc::ffi::CString;
+use core::{ffi::{CStr, c_char, c_int}, mem::MaybeUninit, ptr};
+use alloc::{boxed::Box, ffi::CString};
 use thiserror::Error;
 
-use crate::{kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::rs_vfs_resolve_mount};
+use crate::{file_operations::file_operations::{FileOperations, Whence}, kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::rs_vfs_resolve_mount};
 
 const DEBUG_VFS: bool = false;
 
@@ -40,23 +40,16 @@ pub type CreateInode = unsafe extern "C" fn(
             name: *const c_char,
         ) -> c_int;
 pub type FTruncate = unsafe extern "C" fn(inode_num: VNodeData, len: usize);
+pub type VNodeOpen = fn(vnode: VNode) -> Box<dyn FileOperations>;
 
 #[repr(C)]
 #[derive(Debug)]
 pub struct VNodeOps {
     pub stat_file: Option<StatFile>,
-
     pub read_dirents: Option<ReadDirents>,
-
-    pub write_file: Option<WriteFile>,
-
-    pub read_file: Option<ReadFile>,
-
     pub create_inode: Option<CreateInode>,
-
     pub ftruncate: Option<FTruncate>,
-
-    pub isatty: bool
+    pub open: Option<VNodeOpen>
 }
 
 #[repr(C)]
@@ -113,7 +106,8 @@ pub struct OpenOptions {
 }
 impl From<i32> for OpenOptions {
     fn from(value: i32) -> Self {
-        assert!(value & !(O_CREAT | O_DIRECTORY | O_TRUNC | O_NONBLOCK) == 0);//must only be flags I recognise
+        assert!(value & !(O_CREAT | O_DIRECTORY | O_TRUNC | O_NONBLOCK | O_RDWR) == 0);//must only be flags I recognise
+        // assert!(value & O_RDONLY != 0 && value & O_WRONLY != 0);//must be read and write
         Self {
             o_creat: (value & O_CREAT) != 0,
             o_directory: (value & O_DIRECTORY) != 0,
@@ -193,10 +187,18 @@ fn walk_path(mount_root: VNode, path: &Path) -> Result<VNode, PathWalkErr<'_>> {
 
 #[unsafe(no_mangle)]
 extern "C" fn c_read_file(vnode: &VNode, offset: off_t, output_buf: *mut (), num_bytes: usize) -> isize {
-    unsafe { vnode.operations.read_file.unwrap()(vnode.id, offset, output_buf, num_bytes) }
+    let open = vnode.operations.open.unwrap()(*vnode);
+    open.lseek(offset, Whence::SeekSet);
+    loop {
+        if let Some(x) = open.read_nonblocking(output_buf.cast(), num_bytes) {
+            break x;
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn c_write_file(vnode: &VNode, offset: off_t, input_buf: *const (), num_bytes: usize) -> usize {
-    unsafe {vnode.operations.write_file.unwrap()(vnode.id, offset, input_buf, num_bytes)}
+    let open = vnode.operations.open.unwrap()(*vnode);
+    open.lseek(offset, Whence::SeekSet);
+    open.write(input_buf.cast(), num_bytes)
 }

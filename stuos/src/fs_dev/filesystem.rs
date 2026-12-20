@@ -20,11 +20,9 @@ pub(crate) static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 const DEV_ROOT_OPERATIONS: VNodeOps = VNodeOps {
     stat_file: None,
     read_dirents: Some(root_read_dirents),
-    write_file: None,
-    read_file: None,
     create_inode: None,
     ftruncate: None,
-    isatty: false,
+    open: None,
 };
 
 
@@ -56,7 +54,7 @@ pub extern "C" fn fs_dev_add_block_device(driver_private: *mut c_void, size_byte
 #[unsafe(no_mangle)]
 pub extern "C" fn devfs_init() {
     //push the default tty
-    // DEVICES.lock().push(Device::TTYAlias);
+    DEVICES.lock().push(Device::TTYAlias);
 
     rs_vfs_add_mount(
         Path::new("/dev").unwrap(),
