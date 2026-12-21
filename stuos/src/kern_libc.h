@@ -22,5 +22,7 @@ int tolower(int c);
 
 void* malloc(size_t size);
 void free(void* ptr);
+// in memory.c
+void *sbrk(intptr_t increment);
 
 #endif

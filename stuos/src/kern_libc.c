@@ -4,18 +4,6 @@
 #include "uapi/page_size.h"
 #include <uapi/stddef.h>
 
-uint64_t _malloc_expand_heap (void*kheap_end, uint64_t size) {
-    if((uint64_t)kheap_end & PAGE_MASK) {HCF}//must be page aligned
-    uint64_t rounded_up_pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
-
-    for(uint64_t i = 0; i<rounded_up_pages; i++) {
-        void *const ptr = kheap_end + (PAGE_SIZE * i);
-        allocate_ram_page(ptr, false);
-    }
-
-    return PAGE_SIZE * rounded_up_pages;
-}
-
 int strcmp(const char *str1, const char *str2) {
     int i = 0;
     while(str1[i] == str2[i]) {

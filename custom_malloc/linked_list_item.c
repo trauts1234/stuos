@@ -43,10 +43,10 @@ void* lli_region_start(const struct LinkedListItem *self) {
     assert_invariant(self);
     return (void*)(self+1);
 }
-uint64_t lli_region_size(const struct LinkedListItem *self, void* heap_end) {
+uint64_t lli_region_size(const struct LinkedListItem *self) {
     assert_invariant(self);
     void* region_start_ptr = lli_region_start(self);
-    void* region_end_ptr = self->next ? self->next : heap_end;
+    void* region_end_ptr = self->next ? self->next : sbrk(0);//end is either the next item or the end of the heap
 
     int64_t region_size_bytes = region_end_ptr - region_start_ptr;
     if(region_size_bytes < 0) {

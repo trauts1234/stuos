@@ -17,7 +17,7 @@ struct LinkedListItem {
 void lli_new(struct LinkedListItem *next, struct LinkedListItem *output);
 void lli_mark_as(struct LinkedListItem *self, bool is_free);
 void* lli_region_start(const struct LinkedListItem *self);
-uint64_t lli_region_size(const struct LinkedListItem *self, void* heap_end);
+uint64_t lli_region_size(const struct LinkedListItem *self);
 void lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct LinkedListItem **last_item_ptr);
 bool lli_try_merge_after(struct LinkedListItem *self, struct LinkedListItem **last_item_ptr);
 bool lli_is_free(struct LinkedListItem *self);

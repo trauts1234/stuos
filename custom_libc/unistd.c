@@ -269,3 +269,11 @@ void _exit(int status) {
     //_exit is supposed to die more violently than exit. oh well.
     exit(status);
 }
+
+void *sbrk(intptr_t increment) {
+    struct SbrkData data = {
+        .increment = increment
+    };
+    do_syscall(&data, SBRK_SYSCALL);
+    return data.output;
+}

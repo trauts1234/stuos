@@ -119,6 +119,7 @@ static struct TssEntry tss_entry;
 static struct __attribute__((packed)) GdtTablePtr {uint16_t limit; void* base;} gdt_table_ptr = {.limit = sizeof(struct GdtTable) - 1, .base = &gdt_table};
 static uint8_t interrupt_stack[4096 * 4] __attribute__ ((__aligned__(16)));
 static uint8_t *const interrupt_stack_top = interrupt_stack + sizeof(interrupt_stack);
+static void *current_kern_brk = NULL;
 
 #define BIG_AMOUNT_OF_RAM (1ul << 38)
 
@@ -443,6 +444,19 @@ static void init_tss_descriptor(struct TssDescriptor *desc, struct TssEntry *tss
 /// disables interrupts
 extern void apply_gdt_tss(struct GdtTablePtr* gdt_base);
 
+void *sbrk(intptr_t increment) {
+    assert(current_kern_brk != NULL);
+    assert(increment >= 0);//decreasing brk currently not implemented
+
+    size_t rounded_up = ((size_t)current_kern_brk + PAGE_MASK) & ~PAGE_MASK;
+    for(size_t curr = rounded_up; curr < (size_t)current_kern_brk + increment; curr += PAGE_SIZE) {
+        allocate_ram_page((void*)curr, false);
+    }
+    void *old_brk = current_kern_brk;
+    current_kern_brk += increment;
+    return old_brk;
+}
+
 void memory_init() {
     assert(memmap_request.response);
     assert(hhdm_request.response);
@@ -468,6 +482,7 @@ void memory_init() {
     init_physical_memory(result->base, base_virt_hhdm, result->length);
 
     void* kheap_start = base_virt_hhdm + BIG_AMOUNT_OF_RAM;
+    current_kern_brk = kheap_start;
     mmio_start = kheap_start + BIG_AMOUNT_OF_RAM;
     if(mmio_start + BIG_AMOUNT_OF_RAM >= (void*)0xffffffff80000000) {
         //I have overflowed into kernel instruction space
@@ -475,7 +490,7 @@ void memory_init() {
     }
 
     fill_kernel_pml4();//fill the original kernel page table with empty entries, so EVERYONE will share the kernel space
-    init_memory_allocator(kheap_start);
+    init_memory_allocator();
 
     //set up GDT and TSS
     memset(&tss_entry, 0, sizeof(struct TssEntry));

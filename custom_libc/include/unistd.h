@@ -52,4 +52,6 @@ int usleep(useconds_t usec);
 
 void _exit(int status);
 
+void *sbrk(intptr_t increment);
+
 #endif
