@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{CancelledThread, ChildType, ForkedProgram, ProcessorState, Thread, WaitingState}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SbrkData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, task_queue::ChildTaskTemplate, vfs::fs4::{OpenOptions, vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{CancelledThread, ChildType, ForkedProgram, ProcessorState, Thread, ThreadTemplate, WaitingState}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, ExecveData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, HALT_SYSCALL, HaltSyscallData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SbrkData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, vfs::fs4::{OpenOptions, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -190,10 +190,12 @@ fn syscall_fork(data: ForkData, current_state: ProcessorState) -> ForkData {
         calling_thread: Thread {
             paused_state: current_state,
             waiting_state: None,
-            stack_top: curr.threads.current().stack_top
+            stack_top: curr.threads.current().stack_top,
+            signals: curr.threads.current().signals.clone_for_fork()
         },
         cwd: curr.get_cwd().clone(),
         memory_map: new_memory_map,
+        signals: curr.signals.clone_for_fork()
     };
 
     let child_pid = q.push(child);
@@ -313,29 +315,17 @@ fn syscall_stat(mut data: StatData) -> StatData {
     data
 }
 
-struct NewPthread {
-    data: PThreadCreateData,
-    stack: u64
-}
-impl ChildTaskTemplate<Thread> for NewPthread {
-    fn spawn_with_parent(self, _parent: &Thread, _parent_id: crate::rs_uapi::types::Pid) -> Thread {
-        Thread {
-            paused_state: ProcessorState::init_for_userland(self.data.pthread_wrapper.unwrap() as u64, self.stack, [self.data.start_routine.unwrap() as u64, self.data.arg as u64, 0,0,0,0]),
-            waiting_state: None,
-            stack_top: self.stack,
-        }
-    }
-}
-
 fn syscall_pthread_create(mut data: PThreadCreateData) -> PThreadCreateData {
     if DEBUG_SYSCALLS {println!("syscall pthread_create: {:?}", data)}
 
     let mut q = queue();
     let curr = q.current_mut();
 
-    let new_pid = curr.threads.push(NewPthread {
-        data: data.clone(),
-        stack: curr.memory_map.allocate_stack() as u64,
+    let new_stack = curr.memory_map.allocate_stack() as u64;
+    let new_pid = curr.threads.push(ThreadTemplate {
+        rip: data.pthread_wrapper.unwrap() as u64,
+        stack_top: new_stack,
+        integer_args: [data.start_routine.unwrap() as u64, data.arg as u64, 0,0,0,0],
     });
 
     data.tid_out = new_pid;

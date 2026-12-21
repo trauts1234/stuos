@@ -10,6 +10,7 @@
 
 #define SIGINT 0
 #define SIGKILL 1
+#define SIGSTOP 19
 
 typedef uint32_t sigset_t;
 typedef int sig_atomic_t;

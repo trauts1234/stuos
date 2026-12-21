@@ -1,11 +1,9 @@
 use crate::{
-    file_operations::{
-        file_operations::FileOperations,
-    }, kern_std::path::Path, rs_uapi::{
+    file_operations::file_operations::FileOperations, kern_std::path::Path, rs_uapi::{
         limits::OPEN_MAX,
-        syscalls::{RLIMIT_DATA, rlim_t, rlimit},
+        syscalls::{rlim_t, rlimit},
         types::Pid,
-    }, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
+    }, signals::{PerProcessSignals, PerThreadSignals}, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
 use alloc::{boxed::Box, rc::Rc};
 use core::{ffi::c_void, fmt::Display};
@@ -72,7 +70,8 @@ pub struct ForkedProgram {
     pub calling_thread: Thread,
     //must be absolute and resolved
     pub cwd: Path,
-    pub memory_map: LowerHalfMemoryMap
+    pub memory_map: LowerHalfMemoryMap,
+    pub signals: PerProcessSignals,
 }
 
 impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
@@ -86,6 +85,7 @@ impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
             threads: TaskQueue::new_with_one(self.calling_thread),
             cwd: self.cwd,
             memory_map: self.memory_map,
+            signals: self.signals
         }
     }
 }
@@ -112,7 +112,8 @@ impl InitTaskTemplate<AliveProcess> for LoadedProgram {
             file_descriptors: [const { None }; _],
             cwd: Path::root(),
             threads: TaskQueue::new_with_one(initial_thread),
-            memory_map
+            memory_map,
+            signals: Default::default()
         }
     }
 }
@@ -196,7 +197,8 @@ pub struct CancelledThread {
 pub struct Thread {
     pub paused_state: ProcessorState,
     pub waiting_state: Option<WaitingState>,
-    pub stack_top: u64
+    pub stack_top: u64,
+    pub signals: PerThreadSignals
 }
 
 pub struct ThreadTemplate {
@@ -211,8 +213,15 @@ impl InitTaskTemplate<Thread> for ThreadTemplate {
         Thread {
             paused_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
             waiting_state: None,
-            stack_top: self.stack_top
+            stack_top: self.stack_top,
+            signals: Default::default()
         }
+    }
+}
+
+impl ChildTaskTemplate<Thread> for ThreadTemplate {
+    fn spawn_with_parent(self, _parent: &Thread, _parent_id: Pid) -> Thread {
+        self.spawn()
     }
 }
 
@@ -220,7 +229,7 @@ pub struct AliveProcess {
     pub identity: ProcessIdentity,
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
     pub threads: TaskQueue<Thread, CancelledThread>,
-    //TODO signals
+    pub signals: PerProcessSignals,
     //must be absolute and resolved
     cwd: Path,
     pub memory_map: LowerHalfMemoryMap
@@ -242,7 +251,8 @@ impl AliveProcess {
             file_descriptors: self.file_descriptors.clone(),
             cwd: self.cwd.clone(),
             threads: TaskQueue::new_with_one(initial_thread),
-            memory_map
+            memory_map,
+            signals: Default::default()
         }
     }
 
