@@ -5,9 +5,6 @@
 #include "uapi/stddef.h"
 #include "uapi/stdbool.h"
 
-//call this 
-void init_memory_allocator();
-
 //the following functions must be provided:
 void *memcpy(void *dest, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);

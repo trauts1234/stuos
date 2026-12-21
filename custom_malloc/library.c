@@ -41,7 +41,7 @@ static struct LinkedListItem *find_or_make_free(uint64_t size) {
     return allocator.tail;
 }
 
-void init_memory_allocator() {
+static void initialize_memory_allocator() {
     void *old_heap_end = sbrk(sizeof(struct LinkedListItem));
     if(old_heap_end == (void*)-1) HCF;
 
@@ -56,6 +56,7 @@ void init_memory_allocator() {
 
 void* malloc(size_t size) {
     if(size == 0) return 0;
+    if(allocator.head == 0) initialize_memory_allocator();
     //sometimes give more RAM than needed, to maintain alignment
     size = ((size+MALLOC_ALIGNMENT-1)/MALLOC_ALIGNMENT) * MALLOC_ALIGNMENT;
     struct LinkedListItem *reserved_metadata_ptr = find_or_make_free(size);

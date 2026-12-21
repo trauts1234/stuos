@@ -490,7 +490,6 @@ void memory_init() {
     }
 
     fill_kernel_pml4();//fill the original kernel page table with empty entries, so EVERYONE will share the kernel space
-    init_memory_allocator();
 
     //set up GDT and TSS
     memset(&tss_entry, 0, sizeof(struct TssEntry));
