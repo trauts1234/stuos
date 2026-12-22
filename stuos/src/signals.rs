@@ -1,121 +1,94 @@
-use core::ops::{BitOr, BitOrAssign};
+use core::ffi::c_int;
 
-use crate::rs_uapi::syscalls::{SIGKILL, SIGSTOP, sighandler_t, sigset_t};
+use hashbrown::{HashMap, HashSet};
+
+use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, sighandler_t};
 
 
-#[repr(u32)]
-#[derive(Clone, Copy, Debug)]
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HighSignal {
+    Kill = SIGKILL,
+    Stop = SIGSTOP,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LowSignal {
+    Int = SIGINT
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Signal {
-    SIGKILL = SIGKILL as u32,
-    SIGSTOP = SIGSTOP as u32,
+    Low(LowSignal),
+    High(HighSignal)
 }
 
-impl Into<SignalSet> for Signal {
-    fn into(self) -> SignalSet {
-        SignalSet(self as u32)
-    }
-}
-impl Into<SignalSet> for &Signal {
-    fn into(self) -> SignalSet {
-        (*self).into()
-    }
-}
+impl Signal {
+    /// In case a signal causes a program to die, use this as the exit code
+    pub fn make_exit_code(self) -> u8 {
+        let signal_num = match self {
+            Signal::Low(low_signal) => low_signal as i32,
+            Signal::High(high_signal) => high_signal as i32,
+        };
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct SignalSet(sigset_t);
-
-impl BitOr for SignalSet {
-    type Output = Self;
-
-    fn bitor(self, rhs: Self) -> Self::Output {
-        Self(self.0 | rhs.0)
-    }
-}
-
-impl BitOrAssign for SignalSet {
-    fn bitor_assign(&mut self, rhs: Self) {
-        *self = *self | rhs;
-    }
-}
-impl BitOrAssign<Signal> for SignalSet {
-    fn bitor_assign(&mut self, rhs: Signal) {
-        let rhs: SignalSet = rhs.into();
-        *self |= rhs;
-    }
-}
-
-impl SignalSet {
-    fn contains(&self, sig: Signal) -> bool {
-        let sig: SignalSet = sig.into();
-        !(*self | sig).is_empty()
-    }
-    /// returns true on success, or false if the signal wasn't set
-    fn try_pop(&mut self, sig: Signal) -> bool {
-        let result = self.contains(sig);
-        self.0 &= !(1 << sig as u32);
-        result
-    }
-    fn is_empty(&self) -> bool {
-        self.0 == 0
-    }
-
-    fn remove_high_priority(mut self) -> Self {
-        self.try_pop(Signal::SIGKILL);
-        self.try_pop(Signal::SIGSTOP);
-        self
+        (128 + signal_num).try_into().unwrap()
     }
 }
 
 #[derive(Default)]
 pub struct PerProcessSignals {
-    // signal n should be delivered if 1<<n is set
-    pending: SignalSet,
-    signal_handlers: [Option<sighandler_t>; sigset_t::BITS as usize]
+    pending_high: HashSet<HighSignal>,
+    pending_low: HashSet<LowSignal>,
+    signal_handlers: HashMap<LowSignal, unsafe extern "C" fn(c_int)>
 }
 
 #[derive(Default, Debug)]
 pub struct PerThreadSignals {
-    // do not deliver signal n to this thread if 1<<n is set 
-    mask: SignalSet
+    mask: HashSet<LowSignal>
 }
 
 impl PerProcessSignals {
     pub fn send_signal(&mut self, signal: Signal) {
-        self.pending |= signal;
+        match signal {
+            Signal::Low(low_signal) => self.pending_low.insert(low_signal),
+            Signal::High(high_signal) => self.pending_high.insert(high_signal),
+        };
     }
-    pub fn set_signal_handler(&mut self, handler: Option<sighandler_t>, signal: Signal) {
+    pub fn set_signal_handler(&mut self, handler: sighandler_t, signal: LowSignal) {
+        if let Some(h) = handler {
+            self.signal_handlers.insert(signal, h);
+        } else {
+            self.signal_handlers.remove(&signal);
+        }
     }
     
     /// Finds a high priority signal and removes it before returning the signal
     /// 
     /// Returns None if there are no high priority signals to pop
-    pub fn get_next_high_priority_signal(&mut self) -> Option<Signal> {
-        for s in [Signal::SIGSTOP, Signal::SIGKILL] {
-            if self.pending.contains(s) {
-                self.pending.try_pop(s);
-                return Some(s);
-            }
-        }
+    pub fn get_next_high_priority_signal(&mut self) -> Option<HighSignal> {
+        let signal = self.pending_high.iter().next().copied()?;
+        self.pending_high.remove(&signal);
+        Some(signal)
+    }
 
-        None
+    pub fn get_next_low_priority_signal(&mut self) -> Option<LowSignal> {
+        let signal = self.pending_low.iter().next().copied()?;
+        self.pending_low.remove(&signal);
+        Some(signal)
     }
 
     pub fn clone_for_fork(&self) -> Self {
         Self {
-            pending: Default::default(),
+            pending_high: Default::default(),
+            pending_low: Default::default(),
             signal_handlers: self.signal_handlers.clone(),
         }
     }
 }
 
 impl PerThreadSignals {
-    pub fn set_mask(&mut self, mask: SignalSet) {
-        self.mask = mask.remove_high_priority();
-    }
-    pub fn get_mask(&self) -> SignalSet {
-        self.mask
-    }
     pub fn clone_for_fork(&self) -> Self {
-        Self { mask: self.mask }
+        Self { mask: self.mask.clone() }
     }
 }

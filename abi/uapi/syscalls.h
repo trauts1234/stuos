@@ -12,11 +12,6 @@
 
 extern void do_syscall(void* data, uint64_t syscall_number);
 
-static const uint64_t HALT_SYSCALL = 0;
-struct HaltSyscallData {
-    uint8_t exit_code;
-};
-
 static const uint64_t GET_UPTIME_MS_SYSCALL = 7;
 struct GetUptimeMsData {
     uint64_t ms;

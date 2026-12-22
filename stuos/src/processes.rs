@@ -3,7 +3,7 @@ use crate::{
         limits::OPEN_MAX,
         syscalls::{rlim_t, rlimit},
         types::Pid,
-    }, signals::{PerProcessSignals, PerThreadSignals}, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
+    }, signals::{HighSignal, PerProcessSignals, PerThreadSignals, Signal}, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
 use alloc::{boxed::Box, rc::Rc};
 use core::{ffi::c_void, fmt::Display};
@@ -179,6 +179,7 @@ pub enum PollResult {
     DoNothing,
     StartUserland(ProcessorState),
     RemoveZombie { pid: Pid },
+    ZombifyMyself {exit_code: u8}
 }
 
 #[derive(Debug, Error)]
@@ -279,6 +280,18 @@ impl AliveProcess {
     }
 
     pub fn poll2<'a>(&'a mut self, zombie_children: impl Iterator<Item = (Pid, &'a ZombieProcess)>) -> PollResult {
+
+        match self.signals.get_next_high_priority_signal() {
+            None => {},
+            Some(HighSignal::Kill) => return PollResult::ZombifyMyself { exit_code: Signal::High(HighSignal::Kill).make_exit_code() },
+            Some(HighSignal::Stop) => unimplemented!(),
+        }
+
+        match self.signals.get_next_low_priority_signal() {
+            None => {},
+            Some(_) => todo!()
+        }
+
         let (_, thread, _) = self.threads.advance();
         match thread.waiting_state {
             None => PollResult::StartUserland(thread.paused_state.clone()),

@@ -46,17 +46,16 @@ pub extern "C" fn run_next_task(interrupted_processor_state: *const ProcessorSta
             PollResult::RemoveZombie { pid } => {
                 curr.threads.current_mut().waiting_state.take();
                 q.remove_by_id(pid);
-            },   
+            },
+            PollResult::ZombifyMyself { exit_code } => {
+                q.zombify(
+                    |proc| ZombieProcess { identity: proc.identity, exit_code }
+                );
+            },
         }
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn set_current_as_zombie(exit_code: u8) {
-    queue().zombify(
-        |proc| { ZombieProcess { identity: proc.identity, exit_code} }
-    );
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn replace_current_process(program: LoadedProgram) {
     let mut q = queue();
