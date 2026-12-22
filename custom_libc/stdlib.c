@@ -7,10 +7,10 @@
 #include <string.h>
 
 void exit(int status) {
-    struct HaltSyscallData data = {
+    struct ExitSyscallData data = {
         .exit_code = status
     };
-    do_syscall(&data, HALT_SYSCALL);
+    do_syscall(&data, EXIT_SYSCALL);
     while(1) {printf("ERROR: exit() returned somehow!\n");}
 }
 void abort() {
