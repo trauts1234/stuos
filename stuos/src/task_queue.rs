@@ -109,6 +109,10 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
         assert!(!self.alive_processes.is_empty());
     }
 
+    pub fn find_mut(&mut self, id: Pid) -> Option<&mut AliveTask> {
+        self.alive_processes.get_mut(&id)
+    }
+
     fn allocate_pid(&mut self) -> Pid {
         let res = self.next_free_id;
         self.next_free_id += 1;

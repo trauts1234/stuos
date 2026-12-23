@@ -11,7 +11,9 @@ int sigfillset(sigset_t *set);
 int sigemptyset(sigset_t *set);
 
 int sigprocmask(int how, const sigset_t *set, sigset_t *oldset);
-sighandler_t signal(int signum, sighandler_t handler);
+int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset);
+
+int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact);
 int raise(int sig);
 
 int kill(pid_t pid, int sig);

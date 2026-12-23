@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{CancelledThread, ChildType, ForkedProgram, ProcessorState, Thread, ThreadTemplate, WaitingState, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SETSIGNALHANDLER_SYSCALL, SIGPROCMASK_SYSCALL, STAT_SYSCALL, SbrkData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, vfs::fs4::{OpenOptions, vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{CancelledThread, ChildType, ForkedProgram, ProcessorState, Thread, ThreadTemplate, WaitingState, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction}, vfs::fs4::{OpenOptions, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -40,9 +40,9 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         ISATTY_SYSCALL => run_rs(syscall_isatty, data),
         PIPE_SYSCALL => run_rs(syscall_pipe, data),
         STAT_SYSCALL => run_rs(syscall_stat, data),
-        SIGPROCMASK_SYSCALL => todo!(),
-        SETSIGNALHANDLER_SYSCALL => todo!(),
-        KILL_SYSCALL => todo!(),
+        SIGMASK_SYSCALL => run_rs(syscall_sigmask, data),
+        SIGACTION_SYSCALL => run_rs(syscall_sigaction, data),
+        KILL_SYSCALL => run_rs(syscall_kill, data),
         TCGETATTR_SYSCALL => todo!(),
         YIELD_SYSCALL => syscall_yield(processor_state),
         PTHREAD_CREATE_SYSCALL => run_rs(syscall_pthread_create, data),
@@ -313,6 +313,51 @@ fn syscall_stat(mut data: StatData) -> StatData {
     
     let stat = unsafe {(x.operations.stat_file.unwrap())(x.id)};
     data.result = stat;
+
+    data
+}
+
+fn syscall_sigmask(mut data: SigMaskData) -> SigMaskData {
+    let mut q = queue();
+    let curr_thread_signals = &mut q.current_mut().threads.current_mut().signals;
+
+    data.oldset = curr_thread_signals.to_c_mask();
+
+    if !data.set.is_null() {
+        let set = unsafe { data.set.read() };
+        match data.how {
+            SIG_BLOCK => curr_thread_signals.block_c_mask(set),
+            SIG_SETMASK => curr_thread_signals.set_c_mask(set),
+            SIG_UNBLOCK => curr_thread_signals.unblock_c_mask(set),
+            x => panic!("invalid how in sigmask syscall: {}", x)
+        }
+    }
+
+    data
+}
+
+fn syscall_sigaction(mut data: SigActionData) -> SigActionData {
+    let mut q = queue();
+    let curr_signals = &mut q.current_mut().signals;
+
+    let signal_number = LowSignal::from_repr(data.signal_number).unwrap();
+
+    //save the old signal handler
+    data.old_handler = curr_signals.get_signal_handler(signal_number).into();
+    //if required, set a new signal handler
+    if let Some(handler) = unsafe { data.handler.as_ref() } {
+        let handler = SignalAction::new(*handler, signal_number);
+        curr_signals.set_signal_handler(handler, signal_number);
+    }
+
+    data
+}
+
+fn syscall_kill(data: KillData) -> KillData {
+    let mut q = queue();
+    let target = q.find_mut(data.pid).unwrap();
+    let signal = Signal::from_repr(data.sig).unwrap();
+    target.signals.send_signal(signal);
 
     data
 }

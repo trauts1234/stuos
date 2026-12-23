@@ -141,19 +141,18 @@ struct StatData {
     const char *path;
 };
 
-static const uint64_t SIGPROCMASK_SYSCALL = 29;
-struct SigProcMaskData {
+static const uint64_t SIGMASK_SYSCALL = 29;
+struct SigMaskData {
     int how;
     const sigset_t* set;
     sigset_t oldset;
 };
 
-static const uint64_t SETSIGNALHANDLER_SYSCALL = 30;
-struct SetSignalHandlerData {
+static const uint64_t SIGACTION_SYSCALL = 30;
+struct SigActionData {
     int signal_number;
-    // 0 to request the default handler, otherwise a pointer to a handler
-    sighandler_t handler;
-    sighandler_t old_handler;
+    struct sigaction *handler;
+    struct sigaction old_handler;
 };
 
 static const uint64_t KILL_SYSCALL = 31;

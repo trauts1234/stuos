@@ -16,4 +16,19 @@ typedef uint32_t sigset_t;
 typedef int sig_atomic_t;
 typedef void (*sighandler_t)(int);
 
+struct sigaction {
+    //what to do at a signal - can be SIG_DFL or SIG_IGN
+    //
+    // this field is only used if SA_SIGINFO is NOT specified
+    void     (*handler)(int);
+    //mutually exclusive with handler
+    //
+    // this field is only used if SA_SIGINFO is specified
+    // void     (*sigaction)(int, siginfo_t *, void *);
+    sigset_t   mask;
+    int        flags;
+    //following is obsolete
+    // void     (*restorer)(void);
+};
+
 #endif
