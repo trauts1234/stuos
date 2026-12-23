@@ -112,6 +112,11 @@ impl<AliveTask, Zombie> TaskQueue<AliveTask, Zombie> {
     pub fn find_mut(&mut self, id: Pid) -> Option<&mut AliveTask> {
         self.alive_processes.get_mut(&id)
     }
+    pub fn find_where_mut<F: Fn(&AliveTask) -> bool>(&mut self, condition: F) -> Option<&mut AliveTask> {
+        self.alive_processes
+        .values_mut()
+        .find(|proc| condition(*proc))
+    }
 
     fn allocate_pid(&mut self) -> Pid {
         let res = self.next_free_id;

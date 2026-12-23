@@ -151,11 +151,15 @@ impl PerProcessSignals {
         Some(signal)
     }
 
-    pub fn get_next_low_priority_signal(&mut self) -> Option<LowSignal> {
+    /// Finds a low priority signal and returns it
+    ///
+    /// if the signal is sent, you must remove it from the list yourself
+    pub fn find_low_priority_signal(&self) -> Option<LowSignal> {
         let signal = self.pending_low.iter().next().copied()?;
-        todo!("I shouldn't pop the signal since if there is no appropriate thread then it should stay pending");
-        self.pending_low.remove(&signal);
         Some(signal)
+    }
+    pub fn remove_low_priority_signal(&mut self, signal: LowSignal) {
+        assert!(self.pending_low.remove(&signal));
     }
 
     pub fn clone_for_fork(&self) -> Self {

@@ -287,9 +287,11 @@ impl AliveProcess {
             Some(HighSignal::Stop) => unimplemented!(),
         }
 
-        match self.signals.get_next_low_priority_signal() {
-            None => {},
-            Some(_) => todo!("try and find an available thread, or if not, somehow reinstate the signal as pending")
+        if let Some(signal) = self.signals.find_low_priority_signal() {
+            if let Some(thread) = self.threads.find_where_mut(|th| todo!()) {
+                self.signals.remove_low_priority_signal(signal);
+                todo!()
+            }
         }
 
         let (_, thread, _) = self.threads.advance();
