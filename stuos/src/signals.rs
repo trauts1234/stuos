@@ -4,10 +4,15 @@ use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, sigaction, sigset_t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalDefaultAction {
+    /// Terminate the process
     Term,
+    /// Terminate the process (and produce a core dump)
     Dump,
+    /// Re-start the process if it is stopped
     Continue,
+    /// Stop the process
     Stop,
+    /// Do nothing
     Nothing,
 }
 
