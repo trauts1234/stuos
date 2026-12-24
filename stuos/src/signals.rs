@@ -64,6 +64,12 @@ pub enum LowSignal {
     Int = SIGINT
 }
 
+impl LowSignal {
+    pub fn number(&self) -> i32 {
+        *self as i32
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Signal {
     Low(LowSignal),
@@ -79,9 +85,7 @@ impl Signal {
             (None, None) => None
         }
     }
-}
 
-impl Signal {
     /// In case a signal causes a program to die, use this as the exit code
     pub fn make_exit_code(self) -> u8 {
         let signal_num = match self {
@@ -95,8 +99,8 @@ impl Signal {
 
 #[derive(Clone, Default)]
 pub struct SignalAction {
-    handler: Option<unsafe extern "C" fn(i32)>,
-    mask_while_handling: HashSet<LowSignal>,
+    pub handler: Option<unsafe extern "C" fn(i32)>,
+    pub mask_while_handling: HashSet<LowSignal>,
 }
 impl SignalAction {
     pub fn new(c_sigaction: sigaction, signal_num: LowSignal) -> Self {
@@ -126,11 +130,6 @@ pub struct PerProcessSignals {
     pending_high: HashSet<HighSignal>,
     pending_low: HashSet<LowSignal>,
     signal_handlers: HashMap<LowSignal, SignalAction>
-}
-
-#[derive(Default, Debug)]
-pub struct PerThreadSignals {
-    mask: HashSet<LowSignal>
 }
 
 impl PerProcessSignals {
@@ -176,37 +175,12 @@ impl PerProcessSignals {
     }
 }
 
-impl PerThreadSignals {
-    pub fn clone_for_fork(&self) -> Self {
-        Self { mask: self.mask.clone() }
-    }
-
-    pub fn to_c_mask(&self) -> sigset_t {
-        self.mask.iter()
-        .map(|sig| 1 << *sig as u32)
-        .fold(0, |x,y| x|y)
-    }
-
-    //blocks the requested signals as well as the currently blocked signals
-    pub fn block_c_mask(&mut self, to_block: sigset_t) {
-        self.mask |= &c_set_to_set(to_block);
-    }
-    pub fn unblock_c_mask(&mut self, to_unblock: sigset_t) {
-        self.mask.difference(
-            &c_set_to_set(to_unblock)
-        );
-    }
-    pub fn set_c_mask(&mut self, to_set: sigset_t) {
-        self.mask = c_set_to_set(to_set);
-    }
-}
-
-fn c_set_to_set(c_mask: sigset_t) -> HashSet<LowSignal> {
+pub fn c_set_to_set(c_mask: sigset_t) -> HashSet<LowSignal> {
     LowSignal::iter()
     .filter(|&candidate| c_mask & (1 << candidate as u32) != 0)
     .collect()
 }
-fn set_to_c_set(mask: &HashSet<LowSignal>) -> sigset_t {
+pub fn set_to_c_set(mask: &HashSet<LowSignal>) -> sigset_t {
     mask.iter()
     .map(|&s| 1 << s as u32)
     .fold(0, |x,y| x|y)

@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction}, threads::{CancelledThread, ChildType, ProcessorState, Thread, ThreadTemplate, WaitingState}, vfs::fs4::{OpenOptions, vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction, c_set_to_set, set_to_c_set}, threads::{CancelledThread, ChildType, ExecutionContext, ProcessorState, ThreadState, ThreadTemplate}, vfs::fs4::{OpenOptions, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -145,13 +145,13 @@ fn syscall_read_fd(data: ReadFDData, processor_state: ProcessorState) -> ReadFDD
     if DEBUG_SYSCALLS {println!("syscall read fd: read up to {} bytes from fd {}", data.num_bytes, data.file_descriptor_number);}
     let mut q = queue();
     let curr_thread = q.current_mut().threads.current_mut();
-    assert!(curr_thread.waiting_state.is_none());
-    curr_thread.waiting_state = Some(WaitingState::WaitingRead {
+    assert!(curr_thread.thread_state.is_running_normally());
+    curr_thread.thread_state = ThreadState::WaitingRead {
         fd_num: data.file_descriptor_number.try_into().unwrap(),
         output_buf: data.buffer,
         num_bytes: data.num_bytes,
         output_num_bytes_ptr: data.num_bytes_actually_read
-    });
+    };
     drop(q);
     run_next_task(&raw const processor_state);
 }
@@ -185,16 +185,16 @@ fn syscall_fork(data: ForkData, current_state: ProcessorState) -> ForkData {
     unsafe {
         new_memory_map.activate();
         write_volatile(data.pid, 0);//give child 0
-    }
+    } 
+
+    //copy the current thread, with the newest version of the processor state we have
+    let mut child_thread = curr.threads.current().clone();
+    child_thread.current_context_mut().processor_state = current_state;
+    assert!(child_thread.stack_of_context.len() == 1, "does this assertion need to be here? what would happen if I removed it?");
 
     let child = ForkedProgram {
         file_descriptors: curr.file_descriptors.clone(),
-        calling_thread: Thread {
-            paused_state: current_state,
-            waiting_state: None,
-            stack_top: curr.threads.current().stack_top,
-            signals: curr.threads.current().signals.clone_for_fork()
-        },
+        calling_thread: child_thread,
         cwd: curr.get_cwd().clone(),
         memory_map: new_memory_map,
         signals: curr.signals.clone_for_fork()
@@ -262,13 +262,13 @@ fn syscall_wait(data: WaitData, state: ProcessorState) -> WaitData {
     if DEBUG_SYSCALLS {println!("syscall wait: for pid {}", data.pid);}
     let mut q = queue();
     let curr_thread = q.current_mut().threads.current_mut();
-    assert!(curr_thread.waiting_state.is_none());
-    curr_thread.waiting_state = Some(WaitingState::WaitingChild {
+    assert!(curr_thread.thread_state.is_running_normally());
+    curr_thread.thread_state = ThreadState::WaitingChild {
         child_type: ChildType::from_pid(data.pid),
         status: data.status,
         options: data.options,
         output_pid: data.output_pid,
-    });
+    };
 
     drop(q);
     run_next_task(&raw const state);
@@ -319,17 +319,17 @@ fn syscall_stat(mut data: StatData) -> StatData {
 
 fn syscall_sigmask(mut data: SigMaskData) -> SigMaskData {
     let mut q = queue();
-    let curr_thread_signals = &mut q.current_mut().threads.current_mut().signals;
+    let curr_sigmask = &mut q.current_mut().threads.current_mut().base_context_mut().sa_mask;
 
-    data.oldset = curr_thread_signals.to_c_mask();
+    data.oldset = set_to_c_set(&curr_sigmask);
 
     if !data.set.is_null() {
-        let set = unsafe { data.set.read() };
+        let set = c_set_to_set(unsafe { data.set.read() });
         match data.how {
-            SIG_BLOCK => curr_thread_signals.block_c_mask(set),
-            SIG_SETMASK => curr_thread_signals.set_c_mask(set),
-            SIG_UNBLOCK => curr_thread_signals.unblock_c_mask(set),
-            x => panic!("invalid how in sigmask syscall: {}", x)
+            SIG_BLOCK   => *curr_sigmask |= &set,
+            SIG_SETMASK => *curr_sigmask = set,
+            SIG_UNBLOCK => *curr_sigmask -= &set,
+            x => panic!("invalid 'how' in sigmask syscall: {}", x)
         }
     }
 
@@ -381,28 +381,33 @@ fn syscall_pthread_create(mut data: PThreadCreateData) -> PThreadCreateData {
 
 fn syscall_pthread_exit(data: PThreadExitData) -> PThreadExitData {
     let mut q = queue();
-    let mut stack_top = 0;
+    let mut zombified_thread = None;
     q.current_mut().threads.zombify(|thread| {
-        stack_top = thread.stack_top;
+        zombified_thread = Some(thread);
         CancelledThread{
             return_value: data.return_value.cast()
         }
     });
-    assert!(stack_top != 0);
-    q.current_mut().memory_map.free_stack(stack_top as *mut ());
+    let zombified_thread = zombified_thread.unwrap();
+    if zombified_thread.stack_of_context.len() != 1 {
+        panic!("pthread_exit called in a signal handler? this will break stuff, so I will just crash here");
+    }
+    for ExecutionContext { stack_top, .. } in zombified_thread.stack_of_context {
+        q.current_mut().memory_map.free_stack(stack_top as *mut ());
+    }
 
     //TODO what if all the threads are now zombie?
+    let _ = q.current();//this should crash
 
     drop(q);
     run_next_task(ptr::null())
 }
 
 fn syscall_pthread_join(data: PThreadJoinData, state: ProcessorState) -> PThreadJoinData {
-    queue().current_mut().threads.current_mut().waiting_state = Some(WaitingState::WaitingThread {
+    queue().current_mut().threads.current_mut().thread_state = ThreadState::WaitingThread {
         thread_id: data.tid,
         retval: data.retval.cast()
-    });
-
+    };
 
     run_next_task(&raw const state);
 }

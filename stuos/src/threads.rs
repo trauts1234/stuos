@@ -1,5 +1,8 @@
 use core::ffi::c_void;
-use crate::{rs_uapi::types::Pid, signals::PerThreadSignals, task_queue::{ChildTaskTemplate, InitTaskTemplate}};
+use alloc::{vec, vec::Vec};
+use hashbrown::HashSet;
+
+use crate::{rs_uapi::types::Pid, signals::LowSignal, task_queue::{ChildTaskTemplate, InitTaskTemplate}};
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -50,7 +53,7 @@ impl ProcessorState {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildType {
     WithPgrp(Pid),
     Any,
@@ -77,8 +80,8 @@ impl ChildType {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum WaitingState {
+#[derive(Debug, Clone, Copy)]
+pub enum ThreadState {
     WaitingRead {
         fd_num: usize, //type?
         output_buf: *mut c_void,
@@ -94,19 +97,63 @@ pub enum WaitingState {
     WaitingThread {
         thread_id: Pid,
         retval: *mut *mut()
+    },
+    RunningNormally
+}
+
+impl ThreadState {
+    pub fn is_running_normally(&self) -> bool {
+        matches!(self, ThreadState::RunningNormally)
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct ExecutionContext {
+    pub sa_mask: HashSet<LowSignal>,
+    pub processor_state: ProcessorState,
+    pub stack_top: u64
 }
 
 pub struct CancelledThread {
     pub return_value: *mut ()
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Thread {
-    pub paused_state: ProcessorState,
-    pub waiting_state: Option<WaitingState>,
-    pub stack_top: u64,
-    pub signals: PerThreadSignals
+    pub thread_state: ThreadState,
+    /// must have at least one element (execution context of the thread itself)
+    ///
+    /// anything above the first element is the execution context of a signal handler
+    pub stack_of_context: Vec<ExecutionContext>
+}
+
+impl Thread {
+    pub fn signal_is_blocked(&self, signal: LowSignal) -> bool {
+        self.stack_of_context.iter()
+        .any(|ctx| ctx.sa_mask.contains(&signal))
+    }
+
+    pub fn handle_signal(&mut self, handle_state: ExecutionContext) {
+
+        match self.thread_state {
+            ThreadState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr } => todo!("cancel read"),
+            ThreadState::WaitingChild { child_type, status, options, output_pid } => todo!("cancel waiting for child"),
+            ThreadState::WaitingThread { thread_id, retval } => todo!("cancel waiting for thread"),
+            ThreadState::RunningNormally => {},
+        }
+
+        self.stack_of_context.push(handle_state);
+    }
+    pub fn current_context(&self) -> &ExecutionContext {
+        self.stack_of_context.last().unwrap()
+    }
+    pub fn current_context_mut(&mut self) -> &mut ExecutionContext {
+        self.stack_of_context.last_mut().unwrap()
+    }
+    /// Gets the context of the actual thread, regardless of whether a signal handler is running
+    pub fn base_context_mut(&mut self) -> &mut ExecutionContext {
+        self.stack_of_context.first_mut().unwrap()
+    }
 }
 
 pub struct ThreadTemplate {
@@ -119,10 +166,12 @@ impl InitTaskTemplate<Thread> for ThreadTemplate {
 
     fn spawn(self) -> Thread {
         Thread {
-            paused_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
-            waiting_state: None,
-            stack_top: self.stack_top,
-            signals: Default::default()
+            thread_state: ThreadState::RunningNormally,
+            stack_of_context: vec![ExecutionContext {
+                sa_mask: HashSet::new(),
+                processor_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
+                stack_top: self.stack_top
+            }]
         }
     }
 }
