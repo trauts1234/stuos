@@ -8,6 +8,11 @@ int sigfillset(sigset_t *set) {
     return 0;
 }
 
+int sigaddset(sigset_t *set, int signum) {
+    *set |= 1 << signum;
+    return 0;
+}
+
 int sigemptyset(sigset_t *set) {
     *set = 0;
     return 0;

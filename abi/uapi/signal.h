@@ -10,6 +10,7 @@
 
 #define SIGINT 0
 #define SIGKILL 1
+#define	SIGABRT 6
 #define SIGSTOP 19
 
 typedef uint32_t sigset_t;
@@ -20,7 +21,7 @@ struct sigaction {
     //what to do at a signal - can be SIG_DFL or SIG_IGN
     //
     // this field is only used if SA_SIGINFO is NOT specified
-    sighandler_t handler;
+    sighandler_t sa_handler;
     //mutually exclusive with handler
     //
     // this field is only used if SA_SIGINFO is specified

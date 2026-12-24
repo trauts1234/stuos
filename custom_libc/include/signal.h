@@ -8,6 +8,7 @@ void __signal_do_nothing(int _);
 #define SIG_DFL 0
 
 int sigfillset(sigset_t *set);
+int sigaddset(sigset_t *set, int signum);
 int sigemptyset(sigset_t *set);
 
 int sigprocmask(int how, const sigset_t *set, sigset_t *oldset);

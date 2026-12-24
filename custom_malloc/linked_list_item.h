@@ -14,12 +14,12 @@ struct LinkedListItem {
     uint32_t canary;
 } __attribute__((aligned(16)));
 
-void lli_new(struct LinkedListItem *next, struct LinkedListItem *output);
-void lli_mark_as(struct LinkedListItem *self, bool is_free);
-void* lli_region_start(const struct LinkedListItem *self);
-uint64_t lli_region_size(const struct LinkedListItem *self);
-void lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct LinkedListItem **last_item_ptr);
-bool lli_try_merge_after(struct LinkedListItem *self, struct LinkedListItem **last_item_ptr);
-bool lli_is_free(struct LinkedListItem *self);
+void __lli_new(struct LinkedListItem *next, struct LinkedListItem *output);
+void __lli_mark_as(struct LinkedListItem *self, bool is_free);
+void* __lli_region_start(const struct LinkedListItem *self);
+uint64_t __lli_region_size(const struct LinkedListItem *self);
+void __lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct LinkedListItem **last_item_ptr);
+bool __lli_try_merge_after(struct LinkedListItem *self, struct LinkedListItem **last_item_ptr);
+bool __lli_is_free(struct LinkedListItem *self);
 
 #endif

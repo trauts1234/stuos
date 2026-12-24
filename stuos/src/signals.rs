@@ -114,7 +114,7 @@ impl SignalAction {
 
         Self {
             trampoline,
-            handler_fn: c_sigaction.handler,
+            handler_fn: c_sigaction.sa_handler,
             mask_while_handling,
         }
     }
@@ -122,7 +122,7 @@ impl SignalAction {
 impl Into<sigaction> for SignalAction {
     fn into(self) -> sigaction {
         sigaction {
-            handler: self.handler_fn,
+            sa_handler: self.handler_fn,
             mask: set_to_c_set(&self.mask_while_handling),
             flags: 0,//not implemented
         }
