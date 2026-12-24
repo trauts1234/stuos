@@ -27,11 +27,21 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset) {
     return 0;
 }
 
-void signal_do_nothing(int _) {
+void __signal_do_nothing(int _) {
+}
+
+void sigreturn(unsigned long) {
+    do_syscall(NULL, SIGRETURN_SYSCALL);
+}
+
+static void signal_trampoline(void (*handler)(int), int signal) {
+    handler(signal);
+    sigreturn(0);
 }
 
 int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact) {
     struct SigActionData data = {
+        .trampoline = signal_trampoline,
         .signal_number = signum,
         .handler = act
     };

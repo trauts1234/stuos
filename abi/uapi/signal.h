@@ -20,7 +20,7 @@ struct sigaction {
     //what to do at a signal - can be SIG_DFL or SIG_IGN
     //
     // this field is only used if SA_SIGINFO is NOT specified
-    void     (*handler)(int);
+    sighandler_t handler;
     //mutually exclusive with handler
     //
     // this field is only used if SA_SIGINFO is specified

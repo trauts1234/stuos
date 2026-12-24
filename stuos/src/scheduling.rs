@@ -17,7 +17,7 @@ pub fn set_init_process(program: LoadedProgram) {
 }
 
 /// Called by an assembly interrupt handler
-/// If you have just killed the current process, you can pass NULL here
+/// If you can't update the current thread's state (e.g you've just killed the thread), you can pass NULL here
 #[unsafe(no_mangle)]
 pub extern "C" fn run_next_task(interrupted_processor_state: *const ProcessorState) -> ! {
     let mut q = queue();

@@ -111,7 +111,6 @@ impl ThreadState {
 pub struct ExecutionContext {
     pub sa_mask: HashSet<LowSignal>,
     pub processor_state: ProcessorState,
-    pub stack_top: u64
 }
 
 pub struct CancelledThread {
@@ -124,7 +123,9 @@ pub struct Thread {
     /// must have at least one element (execution context of the thread itself)
     ///
     /// anything above the first element is the execution context of a signal handler
-    pub stack_of_context: Vec<ExecutionContext>
+    pub stack_of_context: Vec<ExecutionContext>,
+
+    pub stack_top: u64
 }
 
 impl Thread {
@@ -134,14 +135,13 @@ impl Thread {
     }
 
     pub fn handle_signal(&mut self, handle_state: ExecutionContext) {
-
         match self.thread_state {
             ThreadState::WaitingRead { fd_num, output_buf, num_bytes, output_num_bytes_ptr } => todo!("cancel read"),
             ThreadState::WaitingChild { child_type, status, options, output_pid } => todo!("cancel waiting for child"),
             ThreadState::WaitingThread { thread_id, retval } => todo!("cancel waiting for thread"),
             ThreadState::RunningNormally => {},
         }
-
+        self.thread_state = ThreadState::RunningNormally;
         self.stack_of_context.push(handle_state);
     }
     pub fn current_context(&self) -> &ExecutionContext {
@@ -170,8 +170,8 @@ impl InitTaskTemplate<Thread> for ThreadTemplate {
             stack_of_context: vec![ExecutionContext {
                 sa_mask: HashSet::new(),
                 processor_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
-                stack_top: self.stack_top
-            }]
+            }],
+            stack_top: self.stack_top
         }
     }
 }

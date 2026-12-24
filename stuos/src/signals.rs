@@ -1,6 +1,6 @@
 use hashbrown::{HashMap, HashSet};
 use strum::{EnumIter, FromRepr, IntoEnumIterator};
-use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, sigaction, sigset_t};
+use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, sigaction, sighandler_t, sigset_t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalDefaultAction {
@@ -97,20 +97,24 @@ impl Signal {
     }
 }
 
+type Trampoline = Option<unsafe extern "C" fn (sighandler_t, i32)>;
 #[derive(Clone, Default)]
 pub struct SignalAction {
-    pub handler: Option<unsafe extern "C" fn(i32)>,
+    //assumed to be Some() if handler_fn is Some()
+    pub trampoline: Trampoline,
+    pub handler_fn: sighandler_t,
     pub mask_while_handling: HashSet<LowSignal>,
 }
 impl SignalAction {
-    pub fn new(c_sigaction: sigaction, signal_num: LowSignal) -> Self {
+    pub fn new(c_sigaction: sigaction, trampoline: Trampoline, signal_num: LowSignal) -> Self {
         assert!(c_sigaction.flags == 0);//not implemented
 
         let mut mask_while_handling = c_set_to_set(c_sigaction.mask);
         mask_while_handling.insert(signal_num);//block current signal if it is being handled
 
         Self {
-            handler: c_sigaction.handler,
+            trampoline,
+            handler_fn: c_sigaction.handler,
             mask_while_handling,
         }
     }
@@ -118,7 +122,7 @@ impl SignalAction {
 impl Into<sigaction> for SignalAction {
     fn into(self) -> sigaction {
         sigaction {
-            handler: self.handler,
+            handler: self.handler_fn,
             mask: set_to_c_set(&self.mask_while_handling),
             flags: 0,//not implemented
         }

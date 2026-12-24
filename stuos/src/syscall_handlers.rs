@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction, c_set_to_set, set_to_c_set}, threads::{CancelledThread, ChildType, ExecutionContext, ProcessorState, ThreadState, ThreadTemplate}, vfs::fs4::{OpenOptions, vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, SIGRETURN_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction, c_set_to_set, set_to_c_set}, threads::{CancelledThread, ChildType, ProcessorState, ThreadState, ThreadTemplate}, vfs::fs4::{OpenOptions, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -49,6 +49,7 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         PTHREAD_EXIT_SYSCALL => run_rs(syscall_pthread_exit, data),
         PTHREAD_JOIN_SYSCALL => run_rs_with_processor_state(syscall_pthread_join, data, processor_state),
         SBRK_SYSCALL => run_rs(syscall_sbrk, data),
+        SIGRETURN_SYSCALL => syscall_sigreturn(),
 
         x => panic!("invalid syscall {}", x)
     }
@@ -346,7 +347,7 @@ fn syscall_sigaction(mut data: SigActionData) -> SigActionData {
     data.old_handler = curr_signals.get_signal_handler(signal_number).into();
     //if required, set a new signal handler
     if let Some(handler) = unsafe { data.handler.as_ref() } {
-        let handler = SignalAction::new(*handler, signal_number);
+        let handler = SignalAction::new(*handler, data.trampoline, signal_number);
         curr_signals.set_signal_handler(handler, signal_number);
     }
 
@@ -392,9 +393,7 @@ fn syscall_pthread_exit(data: PThreadExitData) -> PThreadExitData {
     if zombified_thread.stack_of_context.len() != 1 {
         panic!("pthread_exit called in a signal handler? this will break stuff, so I will just crash here");
     }
-    for ExecutionContext { stack_top, .. } in zombified_thread.stack_of_context {
-        q.current_mut().memory_map.free_stack(stack_top as *mut ());
-    }
+    q.current_mut().memory_map.free_stack(zombified_thread.stack_top as *mut ());
 
     //TODO what if all the threads are now zombie?
     let _ = q.current();//this should crash
@@ -431,4 +430,14 @@ fn syscall_sbrk(mut data: SbrkData) -> SbrkData {
     }
 
     data
+}
+
+fn syscall_sigreturn() -> ! {
+    let mut q = queue();
+    let curr = q.current_mut().threads.current_mut();
+
+    assert!(curr.stack_of_context.len() > 1);//must be in a signal handler
+    assert!(curr.thread_state.is_running_normally());
+    curr.stack_of_context.pop();
+    run_next_task(ptr::null())
 }

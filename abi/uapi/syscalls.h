@@ -151,6 +151,7 @@ struct SigMaskData {
 static const uint64_t SIGACTION_SYSCALL = 30;
 struct SigActionData {
     int signal_number;
+    void (*trampoline)(sighandler_t, int);
     struct sigaction *handler;
     struct sigaction old_handler;
 };
@@ -198,5 +199,7 @@ struct SbrkData {
     intptr_t increment;
     void* output;
 };
+
+static const uint64_t SIGRETURN_SYSCALL = 40;
 
 #endif

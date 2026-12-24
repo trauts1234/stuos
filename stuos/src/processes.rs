@@ -162,14 +162,17 @@ impl AliveProcess {
                 self.signals.remove_low_priority_signal(signal);
                 let handler = self.signals.get_signal_handler(signal);
 
-                if let Some(entry) = handler.handler {
+                if let Some(handler_fn) = handler.handler_fn {
                     //signal handler set - run the handler
-                    let signal_stack = self.memory_map.allocate_stack();
-                    let processor_state = ProcessorState::init_for_userland(entry as u64, signal_stack as u64, [signal.number() as u64, 0,0,0,0,0]);
+                    let trampoline = handler.trampoline.unwrap() as u64;
+
+                    let last_rsp = thread.current_context().processor_state.rsp;
+                    let stack_start = last_rsp - 128;//skip red zone
+
+                    let processor_state = ProcessorState::init_for_userland(trampoline, stack_start, [handler_fn as u64, signal.number() as u64, 0,0,0,0]);
                     thread.handle_signal(ExecutionContext {
                         sa_mask: handler.mask_while_handling,
                         processor_state,
-                        stack_top: signal_stack as u64,
                     });
                 } else {
                     //run the default action
