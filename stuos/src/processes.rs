@@ -281,7 +281,7 @@ impl AliveProcess {
                     } //only find acceptable children
                     assert!(!output_pid.is_null());
                     unsafe {
-                        *output_pid = proc.exit_code.into();
+                        *output_pid = child_pid;
                     }
                     if !status.is_null() {
                         unsafe { *status = proc.exit_code as i32 }

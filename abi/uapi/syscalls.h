@@ -114,12 +114,12 @@ static const uint64_t WAIT_SYSCALL = 25;
 struct WaitData {
     //as seen in waitpid()
     int pid;
+    //my implementation puts the exit status here
     int* status;
 
     int options;
 
     //return value from waitpid()
-    //my implementation puts the exit status here
     int *output_pid;
 };
 

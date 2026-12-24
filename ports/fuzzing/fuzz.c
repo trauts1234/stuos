@@ -26,6 +26,8 @@
 #include "tools.h"
 #include "unistd.h"
 
+void isalnum_libc_test();
+
 void sleep_uptime_test(uint64_t loops) {
     uint64_t prev = 0;
     for(uint64_t i=0; i<loops; i++) {
@@ -123,7 +125,10 @@ int main(int argc, char *argv[]) {
         printf("got wrong arg: %s", argv[1]);
         abort();
     }
-    
+
+    printf("running isalnum libc test\n");
+    isalnum_libc_test();
+
     printf("type hello");
     char buf[100];
     size_t read = fread(buf, 1, 100, stdin);
@@ -165,7 +170,7 @@ int main(int argc, char *argv[]) {
         execve("/bin/other.out", (char*const []) {"other.out", NULL}, (char*const []) {"myenv:100", NULL});
     } else {
         int status = 0;
-        waitpid(p, &status, 0);
+        assert(waitpid(p, &status, 0) == p);
         assert(WIFEXITED(status));
     }
     printf("running pipe test\n");
