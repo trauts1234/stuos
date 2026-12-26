@@ -27,6 +27,7 @@
 #include "unistd.h"
 
 void isalnum_libc_test();
+void basename_libc_test();
 
 void sleep_uptime_test(uint64_t loops) {
     uint64_t prev = 0;
@@ -128,6 +129,8 @@ int main(int argc, char *argv[]) {
 
     printf("running isalnum libc test\n");
     isalnum_libc_test();
+    printf("running basename libc test\n");
+    basename_libc_test();
 
     printf("type hello");
     char buf[100];

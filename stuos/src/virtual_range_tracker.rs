@@ -88,7 +88,7 @@ impl LowerHalfMemoryMapBuilder {
                 //allocate it!
                 *is_free = false;
                 drop(it);
-                self.range_tracker.insert(expected_end_of_region, true);
+                self.range_tracker.entry(expected_end_of_region).or_insert(true);
                 return offset as *mut ();
             }
         }
@@ -162,7 +162,7 @@ impl LowerHalfMemoryMap {
                 //allocate it!
                 *is_free = false;
                 drop(it);
-                self.range_tracker.insert(expected_end_of_region, true);
+                self.range_tracker.entry(expected_end_of_region).or_insert(true);
 
                 let offset = offset as *mut ();
                 unsafe {
@@ -193,10 +193,11 @@ impl LowerHalfMemoryMap {
         }
 
         //see if there is a preceeding free region, and remove myself to merge the two
-        if let Some((&preceeding_offset, true)) = self.range_tracker.range(..offset).next_back() {
-            self.range_tracker.remove(&preceeding_offset).unwrap();
+        if let Some((_, true)) = self.range_tracker.range(..offset).next_back() {
+            self.range_tracker.remove(&offset).unwrap();
         }
 
+        //free the underlying pages
         unsafe {
             let prev_cr3 = self.activate(); 
             deallocate_ram_pages(ptr.cast(), length / PAGE_SIZE);
