@@ -5,17 +5,29 @@
 #include "unistd.h"
 #include <assert.h>
 #include <string.h>
+#include "signal.h"
 
 void exit(int status) {
-    struct HaltSyscallData data = {
+    struct ExitSyscallData data = {
         .exit_code = status
     };
-    do_syscall(&data, HALT_SYSCALL);
+    do_syscall(&data, EXIT_SYSCALL);
     while(1) {printf("ERROR: exit() returned somehow!\n");}
 }
 void abort() {
-    //TODO send SIGABRT
-    exit(0);
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGABRT);
+    pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+    raise(SIGABRT);
+
+    //signal handler handled the ABRT :(
+    pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+    struct sigaction act = {
+        .sa_handler = SIG_DFL
+    };
+    sigaction(SIGABRT, &act, NULL);
+    raise(SIGABRT);
 }
 
 void *calloc(size_t nmemb, size_t size) {

@@ -23,3 +23,4 @@ I turned a write() into a read(), which messed up creating files in the root dir
 file tests opened the file write-only, not read and write
 when mounting, I was accidentally looking for the shortest mounting point, not the longest(best) one
 returned the value of *status from waitpid, instead of returning the pid of the zombie child
+named a struct member handler, when it should have been named sa_handler

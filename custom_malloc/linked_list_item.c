@@ -22,7 +22,7 @@ static struct LinkedListItem *get_next(struct LinkedListItem *self) {
 }
 
 /// Generates a `LinkedListItem`, that is free and represents all the memory after `self`, up to `next`, or the end of the heap if `next` is null
-void lli_new(struct LinkedListItem *next, struct LinkedListItem *output) {
+void __lli_new(struct LinkedListItem *next, struct LinkedListItem *output) {
     *output = (struct LinkedListItem){ .next=next, .canary = LL_CANARY, .is_free = true };
 }
 
@@ -31,21 +31,21 @@ static void destroy(struct LinkedListItem *self) {
     self->next = (void*)0xCAFECAFECAFECAFEULL;
 }
 
-bool lli_is_free(struct LinkedListItem *self) {
+bool __lli_is_free(struct LinkedListItem *self) {
     assert_invariant(self);
     return self->is_free;
 }
-void lli_mark_as(struct LinkedListItem *self, bool is_free) {
+void __lli_mark_as(struct LinkedListItem *self, bool is_free) {
     assert_invariant(self);
     self->is_free = is_free;
 }
-void* lli_region_start(const struct LinkedListItem *self) {
+void* __lli_region_start(const struct LinkedListItem *self) {
     assert_invariant(self);
     return (void*)(self+1);
 }
-uint64_t lli_region_size(const struct LinkedListItem *self) {
+uint64_t __lli_region_size(const struct LinkedListItem *self) {
     assert_invariant(self);
-    void* region_start_ptr = lli_region_start(self);
+    void* region_start_ptr = __lli_region_start(self);
     void* region_end_ptr = self->next ? self->next : sbrk(0);//end is either the next item or the end of the heap
 
     int64_t region_size_bytes = region_end_ptr - region_start_ptr;
@@ -58,22 +58,22 @@ uint64_t lli_region_size(const struct LinkedListItem *self) {
 /// Initialises and inserts a blank segment after self at address `to_insert_addr`
 /// 
 /// Also updates `last_item_ptr` if required
-void lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct LinkedListItem **last_item_ptr) {
+void __lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct LinkedListItem **last_item_ptr) {
     // let's call the nodes self -> to_insert -> after
     struct LinkedListItem *after_addr = get_next(self);
     if(to_insert_addr == 0) HCF
     //inserted item must be after me, either in my region (as I am being split), or at the start of a newly brk'd region
-    if(lli_region_start(self) > to_insert_addr) HCF
+    if(__lli_region_start(self) > to_insert_addr) HCF
 
     //insert
     self->next = to_insert_addr;
-    lli_new(after_addr, to_insert_addr);
+    __lli_new(after_addr, to_insert_addr);
     if(after_addr == 0) {
         //as I added a new last item, update
         *last_item_ptr = to_insert_addr;
     } else {
         //next item must be after inserted item
-        if(lli_region_start(to_insert_addr) > (void*)after_addr) HCF
+        if(__lli_region_start(to_insert_addr) > (void*)after_addr) HCF
     }
 }
 
@@ -81,7 +81,7 @@ void lli_insert_after(struct LinkedListItem *self, void* to_insert_addr, struct 
 /// 
 /// ### Returns
 /// True if a merge was successful
-bool lli_try_merge_after(struct LinkedListItem *self, struct LinkedListItem **last_item_ptr) {
+bool __lli_try_merge_after(struct LinkedListItem *self, struct LinkedListItem **last_item_ptr) {
     //find the next item after self
     struct LinkedListItem *to_destroy = get_next(self);
     if(to_destroy == 0) return false;//I am last item, can't possible remove after

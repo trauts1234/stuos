@@ -16,6 +16,7 @@ foldhash = {version="0.2.0", default-features=false}
 hashbrown = {version="0.17.1"}
 spin = {version = "0.12.3", default-features = false, features = ["spin_mutex", "mutex"] }
 thiserror = {version = "2.0.21", default-features = false}
+strum = {version = "0.28.0", default-features = false, features = ["derive"] }
 
 [build-dependencies]
 bindgen = "0.73.2"

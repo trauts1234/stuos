@@ -1,14 +1,12 @@
 use crate::{
-    file_operations::{
-        file_operations::FileOperations,
-    }, kern_std::path::Path, rs_uapi::{
+    file_operations::file_operations::FileOperations, kern_std::path::Path, rs_uapi::{
         limits::OPEN_MAX,
-        syscalls::{RLIMIT_DATA, rlim_t, rlimit},
+        syscalls::{rlim_t, rlimit},
         types::Pid,
-    }, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
+    }, signals::{DEFAULT_ACTIONS, HighSignal, PerProcessSignals, Signal, SignalDefaultAction}, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, threads::{CancelledThread, ExecutionContext, ProcessorState, Thread, ThreadState, ThreadTemplate}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
 use alloc::{boxed::Box, rc::Rc};
-use core::{ffi::c_void, fmt::Display};
+use core::fmt::Display;
 use thiserror::Error;
 
 impl Default for rlimit {
@@ -20,59 +18,13 @@ impl Default for rlimit {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum ChildType {
-    WithPgrp(Pid),
-    Any,
-    PgrpIsMyPgrp,
-    WithPid(Pid),
-}
-impl ChildType {
-    //follows the rules from wait() on what to filter based on pid value
-    pub fn from_pid(pid: Pid) -> Self {
-        match pid {
-            -1 => Self::Any,
-            0 => Self::PgrpIsMyPgrp,
-            x @ 1.. => Self::WithPid(x),
-            x @ Pid::MIN..-1 => Self::WithPgrp(x.abs()),
-        }
-    }
-    pub fn is_valid(&self, my_pgrp: Pid, candidate_pid: Pid, candidate_pgrp: Pid) -> bool {
-        match *self {
-            Self::WithPgrp(x) => x == candidate_pid,
-            Self::Any => true,
-            Self::PgrpIsMyPgrp => my_pgrp == candidate_pgrp,
-            Self::WithPid(x) => x == candidate_pid,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum WaitingState {
-    WaitingRead {
-        fd_num: usize, //type?
-        output_buf: *mut c_void,
-        num_bytes: usize,
-        output_num_bytes_ptr: *mut usize,
-    },
-    WaitingChild {
-        child_type: ChildType,
-        status: *mut i32,
-        options: i32, //?
-        output_pid: *mut i32,
-    },
-    WaitingThread {
-        thread_id: Pid,
-        retval: *mut *mut()
-    }
-}
-
 pub struct ForkedProgram {
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
     pub calling_thread: Thread,
     //must be absolute and resolved
     pub cwd: Path,
-    pub memory_map: LowerHalfMemoryMap
+    pub memory_map: LowerHalfMemoryMap,
+    pub signals: PerProcessSignals,
 }
 
 impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
@@ -86,6 +38,7 @@ impl ChildTaskTemplate<AliveProcess> for ForkedProgram {
             threads: TaskQueue::new_with_one(self.calling_thread),
             cwd: self.cwd,
             memory_map: self.memory_map,
+            signals: self.signals
         }
     }
 }
@@ -112,56 +65,8 @@ impl InitTaskTemplate<AliveProcess> for LoadedProgram {
             file_descriptors: [const { None }; _],
             cwd: Path::root(),
             threads: TaskQueue::new_with_one(initial_thread),
-            memory_map
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone, Default)]
-pub struct ProcessorState {
-    // General purpose registers saved by assembly stub
-    pub r15: u64,
-    pub r14: u64,
-    pub r13: u64,
-    pub r12: u64,
-    pub r11: u64,
-    pub r10: u64,
-    pub r9: u64,
-    pub r8: u64,
-    pub rsi: u64,
-    pub rdi: u64,
-    pub rbp: u64,
-    pub rdx: u64,
-    pub rcx: u64,
-    pub rbx: u64,
-    pub rax: u64,
-
-    // CPU-pushed state from actual interrupt
-    pub rip: u64,
-    pub cs: u64,
-    pub rflags: u64,
-    pub rsp: u64,
-    pub ss: u64,
-}
-
-impl ProcessorState {
-    /// Creates an initial userland processor state to start a sysv ABI function
-    pub fn init_for_userland(rip: u64, stack_start: u64, integer_args: [u64; 6]) -> Self {
-        Self {
-            rdi: integer_args[0],
-            rsi: integer_args[1],
-            rdx: integer_args[2],
-            rcx: integer_args[3],
-            r8: integer_args[4],
-            r9: integer_args[5],
-            rbp: stack_start,
-            rsp: stack_start,
-            rip,
-            cs: 0x1B,
-            rflags: 0x202,
-            ss: 0x23,
-            ..Default::default()
+            memory_map,
+            signals: Default::default()
         }
     }
 }
@@ -178,6 +83,7 @@ pub enum PollResult {
     DoNothing,
     StartUserland(ProcessorState),
     RemoveZombie { pid: Pid },
+    ZombifyMyself {exit_code: u8}
 }
 
 #[derive(Debug, Error)]
@@ -188,39 +94,13 @@ impl Display for SetCwdErr {
     }
 }
 
-pub struct CancelledThread {
-    pub return_value: *mut ()
-}
 
-#[derive(Debug)]
-pub struct Thread {
-    pub paused_state: ProcessorState,
-    pub waiting_state: Option<WaitingState>,
-    pub stack_top: u64
-}
-
-pub struct ThreadTemplate {
-    pub rip: u64,
-    pub stack_top: u64,
-    pub integer_args: [u64; 6]
-}
-
-impl InitTaskTemplate<Thread> for ThreadTemplate {
-
-    fn spawn(self) -> Thread {
-        Thread {
-            paused_state: ProcessorState::init_for_userland(self.rip, self.stack_top, self.integer_args),
-            waiting_state: None,
-            stack_top: self.stack_top
-        }
-    }
-}
 
 pub struct AliveProcess {
     pub identity: ProcessIdentity,
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
     pub threads: TaskQueue<Thread, CancelledThread>,
-    //TODO signals
+    pub signals: PerProcessSignals,
     //must be absolute and resolved
     cwd: Path,
     pub memory_map: LowerHalfMemoryMap
@@ -242,7 +122,8 @@ impl AliveProcess {
             file_descriptors: self.file_descriptors.clone(),
             cwd: self.cwd.clone(),
             threads: TaskQueue::new_with_one(initial_thread),
-            memory_map
+            memory_map,
+            signals: Default::default()
         }
     }
 
@@ -269,10 +150,47 @@ impl AliveProcess {
     }
 
     pub fn poll2<'a>(&'a mut self, zombie_children: impl Iterator<Item = (Pid, &'a ZombieProcess)>) -> PollResult {
+
+        match self.signals.get_next_high_priority_signal() {
+            None => {},
+            Some(HighSignal::Kill) => return PollResult::ZombifyMyself { exit_code: Signal::High(HighSignal::Kill).make_exit_code() },
+            Some(HighSignal::Stop) => unimplemented!(),
+        }
+
+        if let Some(signal) = self.signals.find_low_priority_signal() {
+            if let Some(thread) = self.threads.find_where_mut(|th| !th.signal_is_blocked(signal)) {
+                self.signals.remove_low_priority_signal(signal);
+                let handler = self.signals.get_signal_handler(signal);
+
+                if let Some(handler_fn) = handler.handler_fn {
+                    //signal handler set - run the handler
+                    let trampoline = handler.trampoline.unwrap() as u64;
+
+                    let last_rsp = thread.current_context().processor_state.rsp;
+                    let stack_start = last_rsp - 128;//skip red zone
+
+                    let processor_state = ProcessorState::init_for_userland(trampoline, stack_start, [handler_fn as u64, signal.number() as u64, 0,0,0,0]);
+                    thread.handle_signal(ExecutionContext {
+                        sa_mask: handler.mask_while_handling,
+                        processor_state,
+                    });
+                } else {
+                    //run the default action
+                    match DEFAULT_ACTIONS[signal.number() as usize] {
+                        SignalDefaultAction::Term => return PollResult::ZombifyMyself { exit_code: Signal::Low(signal).make_exit_code() },
+                        SignalDefaultAction::Dump => unimplemented!(),
+                        SignalDefaultAction::Continue => unimplemented!(),
+                        SignalDefaultAction::Stop => unimplemented!(),
+                        SignalDefaultAction::Nothing => {},
+                    }
+                }
+            }
+        }
+
         let (_, thread, _) = self.threads.advance();
-        match thread.waiting_state {
-            None => PollResult::StartUserland(thread.paused_state.clone()),
-            Some(WaitingState::WaitingChild {child_type, status, options, output_pid}) => {
+        match thread.thread_state {
+            ThreadState::RunningNormally => PollResult::StartUserland(thread.current_context().processor_state.clone()),
+            ThreadState::WaitingChild {child_type, status, options, output_pid} => {
                 assert!(options == 0); //TODO options
                 //TODO what if I wait for myself
                 for (child_pid, proc) in zombie_children {
@@ -286,24 +204,23 @@ impl AliveProcess {
                     if !status.is_null() {
                         unsafe { *status = proc.exit_code as i32 }
                     }
-                    //self.threads.current_mut().waiting_state.take(); //???
                     return PollResult::RemoveZombie {
                         pid: child_pid,
                     };
                 }
                 PollResult::DoNothing
             }
-            Some(WaitingState::WaitingRead {fd_num, output_buf, num_bytes, output_num_bytes_ptr}) => {
+            ThreadState::WaitingRead {fd_num, output_buf, num_bytes, output_num_bytes_ptr} => {
                 //TODO what if someone modifies the fd while I am polling
                 let fop = self.file_descriptors[fd_num].as_ref().unwrap();
                 let result = fop.read_nonblocking(output_buf, num_bytes);
                 if let Some(bytes_read) = result {
                     unsafe { *output_num_bytes_ptr = bytes_read.try_into().unwrap() }
-                    self.threads.current_mut().waiting_state.take();
+                    self.threads.current_mut().thread_state = ThreadState::RunningNormally;
                 }
                 PollResult::DoNothing
             },
-            Some(WaitingState::WaitingThread { thread_id, retval }) => {
+            ThreadState::WaitingThread { thread_id, retval } => {
                 let mut zombies = self.threads.zombies();
                 if let Some((&zombie_pid, zombie)) = zombies.find(|(zombie_pid, _)| **zombie_pid == thread_id) {
                     if !retval.is_null() {
@@ -312,7 +229,7 @@ impl AliveProcess {
 
                     drop(zombies);//drop the iterator, so that I can remove the zombie
                     self.threads.remove_by_id(zombie_pid);
-                    self.threads.current_mut().waiting_state.take();
+                    self.threads.current_mut().thread_state = ThreadState::RunningNormally;
                 }
                 PollResult::DoNothing
             }

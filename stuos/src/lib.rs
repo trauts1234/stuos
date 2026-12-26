@@ -22,3 +22,5 @@ mod fs_dev;
 mod elf;
 mod init;
 mod fs_fat;
+mod signals;
+mod threads;

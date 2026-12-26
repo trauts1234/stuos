@@ -12,8 +12,8 @@
 
 extern void do_syscall(void* data, uint64_t syscall_number);
 
-static const uint64_t HALT_SYSCALL = 0;
-struct HaltSyscallData {
+static const uint64_t EXIT_SYSCALL = 0;
+struct ExitSyscallData {
     uint8_t exit_code;
 };
 
@@ -141,19 +141,19 @@ struct StatData {
     const char *path;
 };
 
-static const uint64_t SIGPROCMASK_SYSCALL = 29;
-struct SigProcMaskData {
+static const uint64_t SIGMASK_SYSCALL = 29;
+struct SigMaskData {
     int how;
     const sigset_t* set;
     sigset_t oldset;
 };
 
-static const uint64_t SETSIGNALHANDLER_SYSCALL = 30;
-struct SetSignalHandlerData {
+static const uint64_t SIGACTION_SYSCALL = 30;
+struct SigActionData {
     int signal_number;
-    // 0 to request the default handler, otherwise a pointer to a handler
-    sighandler_t handler;
-    sighandler_t old_handler;
+    void (*trampoline)(sighandler_t, int);
+    struct sigaction *handler;
+    struct sigaction old_handler;
 };
 
 static const uint64_t KILL_SYSCALL = 31;
@@ -199,5 +199,7 @@ struct SbrkData {
     intptr_t increment;
     void* output;
 };
+
+static const uint64_t SIGRETURN_SYSCALL = 40;
 
 #endif
