@@ -1,6 +1,6 @@
 #ifndef TIME_H
 #define TIME_H
 
-typedef long time_t;
+#include <uapi/time.h>
 
 #endif

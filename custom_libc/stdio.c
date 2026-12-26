@@ -1,4 +1,5 @@
 #include "stdio.h"
+#include "uapi/errno.h"
 #include "uapi/syscalls.h"
 #include "stdlib.h"
 #include <errno.h>
@@ -71,39 +72,41 @@ int fseek(FILE *stream, long offset, int whence) {
 
 size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
     size_t num_bytes = size * nmemb;
-    size_t num_bytes_actually_read = 0;
-    struct ReadFDData data = {
-        .file_descriptor_number = stream->file_descriptor_number,
-        .buffer = ptr,
-        .num_bytes = num_bytes,
-        .num_bytes_actually_read = &num_bytes_actually_read
-    };
-    
-    do_syscall(&data, READ_FD_SYSCALL);
+    ssize_t result = read(stream->file_descriptor_number, ptr, num_bytes);
+    if(result == 0) stream->feof_value = 1;
 
-    if(num_bytes_actually_read % size != 0) {
+    if(result < 0) {
+        perror("fread got an error when trying to read");
+        abort();//TODO set ferr and return 0?????
+    }
+
+    if(result == 0) {
+        stream->feof_value = 1;
+        return 0;
+    }
+
+    if(result % size != 0) {
+        perror("read a non-integer amount of items");
         abort();//TODO guarantee that all are written, as this error can totally happen
     }
 
-    return num_bytes_actually_read / size;
+    return result / size;
 }
 
 size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream) {
     size_t num_bytes = size * nmemb;
-    struct WriteFDData data = {
-        .file_descriptor_number = stream->file_descriptor_number,
-        .buffer = ptr,
-        .num_bytes = num_bytes,
-        .num_bytes_actually_written = 0
-    };
+    ssize_t result = write(stream->file_descriptor_number, ptr, num_bytes);
 
-    do_syscall(&data, WRITE_FD_SYSCALL);
+    if(result < 0) {
+        perror("fwrite got an error when trying to write");
+        abort();//TODO set ferr and return 0?????
+    }
 
-    if(data.num_bytes_actually_written % size != 0) {
+    if(result % size != 0) {
         abort();//TODO guarantee that an exact number of items are written, as this error can totally happen
     }
 
-    return data.num_bytes_actually_written / size;
+    return result / size;
 }
 
 int fputs(const char *s, FILE *stream) {
@@ -117,17 +120,10 @@ int fputs(const char *s, FILE *stream) {
 }
 int fgetc(FILE *stream) {
     uint8_t buffer[1];
-    size_t num_bytes_actually_read = 0;
-    struct ReadFDData data = {
-        .file_descriptor_number = stream->file_descriptor_number,
-        .buffer = buffer,
-        .num_bytes = 1,
-        .num_bytes_actually_read = &num_bytes_actually_read
-    };
-    do_syscall(&data, READ_FD_SYSCALL);
+    size_t result = fread(buffer, 1, 1, stream);
 
-    if(num_bytes_actually_read == 0) {
-        return EOF;
+    if(result == 0) {
+        return EOF;//EOF returned on EOF or error
     }
     
     return *buffer;
@@ -143,19 +139,12 @@ char *fgets(char *s, int size, FILE *stream) {
         //read n-1 characters
         if (curr-start == size - 1) break;
 
-        size_t num_bytes_actually_read = 0;
-        struct ReadFDData data = {
-            .file_descriptor_number = stream->file_descriptor_number,
-            .buffer = curr,
-            .num_bytes = 1,
-            .num_bytes_actually_read = &num_bytes_actually_read
-        };
-        do_syscall(&data, READ_FD_SYSCALL);
+        int next = fgetc(stream);
 
-        if(*curr == '\n' || num_bytes_actually_read == 0) {
+        if(next == '\n' || next == EOF) {
             break;
         }
-        curr++;
+        *curr++ = next;
     }
     
     curr[1] = 0;//null-terminate string
@@ -163,6 +152,9 @@ char *fgets(char *s, int size, FILE *stream) {
 }
 
 int fflush (FILE *) {return 0;}//no buffering, so no need to flush
+
+int feof(FILE *stream) {return stream->feof_value;}
+int ferror(FILE *stream) {return stream->ferror_value;}
 
 int fileno(FILE *stream) {return stream->file_descriptor_number;}
 
@@ -180,6 +172,11 @@ int fputc(int c, FILE *stream) {
     do_syscall(&data, WRITE_FD_SYSCALL);
     return c;
 }
+
+int getc(FILE *stream) {
+    return fgetc(stream);
+}
+
 int puts(const char *s) {
     struct WriteFDData data = {.file_descriptor_number=stdout->file_descriptor_number, .buffer=s, .num_bytes=1};
     do_syscall(&data, WRITE_FD_SYSCALL);

@@ -1,6 +1,7 @@
 #include "errno.h"
 #include "stdint.h"
 #include "stdlib.h"
+#include "uapi/stddef.h"
 #include <stddef.h>
 #include "string.h"
 
@@ -141,7 +142,14 @@ char *strchr(const char *s, int c) {
         s++;
     }
 }
-
+char *strrchr(const char *s, int c) {
+    char *ans = NULL;
+    while(1) {
+        if(*s == c) ans = (char*)s;
+        if(*s == 0) return ans;
+        s++;
+    }
+}
 char *strchrnul(const char *s, int c) {
     while(1) {
         if(*s == c) return (char*)s;

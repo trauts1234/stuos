@@ -8,6 +8,8 @@
 
 typedef struct {
     int file_descriptor_number;
+    int feof_value;
+    int ferror_value;
 } FILE;
 
 extern FILE *stdin;
@@ -21,6 +23,8 @@ extern FILE *stderr;
 # define SEEK_END	2	/* Seek from end of file.  */
 
 #define BUFSIZ 256
+
+#define FILENAME_MAX 256
 
 int printf(const char* format, ...);
 int vprintf(const char* format, va_list arg);
@@ -52,8 +56,13 @@ int    fseek(FILE *stream, long offset, int whence);
 
 int fflush (FILE *);
 
+int feof(FILE *stream);
+int ferror(FILE *stream);
+
 int fileno(FILE *stream);
 
 void perror(const char *s);
+
+int getc(FILE *stream);
 
 #endif

@@ -44,6 +44,19 @@ static void signal_trampoline(void (*handler)(int), int signal) {
     sigreturn(0);
 }
 
+sighandler_t signal(int signum, sighandler_t handler) {
+    struct sigaction action = {
+        .sa_handler = handler,
+        .sa_flags = 0,//this is wrong, but signal() as a function is just wrong in general
+    };
+    struct sigaction old_action;
+
+    sigemptyset(&action.sa_mask);
+    sigaction(signum, &action, &old_action);
+
+    return old_action.sa_handler;
+}
+
 int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact) {
     struct SigActionData data = {
         .trampoline = signal_trampoline,

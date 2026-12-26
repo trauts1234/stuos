@@ -1,6 +1,6 @@
 use hashbrown::{HashMap, HashSet};
 use strum::{EnumIter, FromRepr, IntoEnumIterator};
-use crate::rs_uapi::syscalls::{SIGABRT, SIGINT, SIGKILL, SIGSTOP, SIGUSR1, sigaction, sighandler_t, sigset_t};
+use crate::rs_uapi::syscalls::{SIGABRT, SIGHUP, SIGINT, SIGKILL, SIGQUIT, SIGSTOP, SIGTERM, SIGUSR1, sigaction, sighandler_t, sigset_t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalDefaultAction {
@@ -62,8 +62,11 @@ pub enum HighSignal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumIter, FromRepr)]
 pub enum LowSignal {
     Int = SIGINT,
+    Abort = SIGABRT,
+    Terminate = SIGTERM,
+    HangUp = SIGHUP,
+    Quit = SIGQUIT,
     User1 = SIGUSR1,
-    Abort = SIGABRT
 }
 
 impl LowSignal {

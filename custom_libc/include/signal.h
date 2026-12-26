@@ -17,6 +17,7 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset);
 __attribute__((noreturn))
 void sigreturn(unsigned long __unused);
 int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact);
+sighandler_t signal(int signum, sighandler_t handler);
 int raise(int sig);
 
 int kill(pid_t pid, int sig);
