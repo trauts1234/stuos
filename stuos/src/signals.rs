@@ -1,6 +1,6 @@
 use hashbrown::{HashMap, HashSet};
 use strum::{EnumIter, FromRepr, IntoEnumIterator};
-use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, sigaction, sighandler_t, sigset_t};
+use crate::rs_uapi::syscalls::{SIGINT, SIGKILL, SIGSTOP, SIGUSR1, sigaction, sighandler_t, sigset_t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalDefaultAction {
@@ -61,7 +61,8 @@ pub enum HighSignal {
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumIter, FromRepr)]
 pub enum LowSignal {
-    Int = SIGINT
+    Int = SIGINT,
+    User1 = SIGUSR1,
 }
 
 impl LowSignal {
@@ -107,7 +108,7 @@ pub struct SignalAction {
 }
 impl SignalAction {
     pub fn new(c_sigaction: sigaction, trampoline: Trampoline, signal_num: LowSignal) -> Self {
-        assert!(c_sigaction.flags == 0);//not implemented
+        assert!(c_sigaction.sa_flags == 0);//not implemented
 
         let mut mask_while_handling = c_set_to_set(c_sigaction.sa_mask);
         mask_while_handling.insert(signal_num);//block current signal if it is being handled
@@ -123,8 +124,8 @@ impl Into<sigaction> for SignalAction {
     fn into(self) -> sigaction {
         sigaction {
             sa_handler: self.handler_fn,
-            mask: set_to_c_set(&self.mask_while_handling),
-            flags: 0,//not implemented
+            sa_mask: set_to_c_set(&self.mask_while_handling),
+            sa_flags: 0,//not implemented
         }
     }
 }
