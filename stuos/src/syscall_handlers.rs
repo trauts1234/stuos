@@ -42,7 +42,7 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         STAT_SYSCALL => run_rs(syscall_stat, data),
         SIGMASK_SYSCALL => run_rs(syscall_sigmask, data),
         SIGACTION_SYSCALL => run_rs(syscall_sigaction, data),
-        KILL_SYSCALL => run_rs(syscall_kill, data),
+        KILL_SYSCALL => run_rs_with_processor_state(syscall_kill, data, processor_state),
         TCGETATTR_SYSCALL => todo!(),
         YIELD_SYSCALL => syscall_yield(processor_state),
         PTHREAD_CREATE_SYSCALL => run_rs(syscall_pthread_create, data),
@@ -354,13 +354,16 @@ fn syscall_sigaction(mut data: SigActionData) -> SigActionData {
     data
 }
 
-fn syscall_kill(data: KillData) -> KillData {
+fn syscall_kill(data: KillData, state: ProcessorState) -> KillData {
     let mut q = queue();
     let target = q.find_mut(data.pid).unwrap();
     let signal = Signal::from_repr(data.sig).unwrap();
     target.signals.send_signal(signal);
 
-    data
+    //run next task, to ensure that kill() doesn't return just yet if the thread that called kill is the thread that received the signal
+    //"If the value of pid causes sig to be generated for the sending process, and if sig is not blocked for the calling thread" ... "either sig or at least one pending unblocked signal shall be delivered to the sending thread before kill() returns."
+    drop(q);
+    run_next_task(&state);
 }
 
 fn syscall_pthread_create(mut data: PThreadCreateData) -> PThreadCreateData {
@@ -408,7 +411,7 @@ fn syscall_pthread_join(data: PThreadJoinData, state: ProcessorState) -> PThread
         retval: data.retval.cast()
     };
 
-    run_next_task(&raw const state);
+    run_next_task(&state);
 }
 
 fn syscall_sbrk(mut data: SbrkData) -> SbrkData {
@@ -439,5 +442,6 @@ fn syscall_sigreturn() -> ! {
     assert!(curr.stack_of_context.len() > 1);//must be in a signal handler
     assert!(curr.thread_state.is_running_normally());
     curr.stack_of_context.pop();
+    drop(q);
     run_next_task(ptr::null())
 }

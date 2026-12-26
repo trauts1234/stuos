@@ -1,5 +1,5 @@
 use crate::{
-    file_operations::file_operations::FileOperations, kern_std::path::Path, rs_uapi::{
+    file_operations::file_operations::FileOperations, kern_std::path::Path, println, rs_uapi::{
         limits::OPEN_MAX,
         syscalls::{rlim_t, rlimit},
         types::Pid,
@@ -178,7 +178,10 @@ impl AliveProcess {
                     //run the default action
                     match DEFAULT_ACTIONS[signal.number() as usize] {
                         SignalDefaultAction::Term => return PollResult::ZombifyMyself { exit_code: Signal::Low(signal).make_exit_code() },
-                        SignalDefaultAction::Dump => unimplemented!(),
+                        SignalDefaultAction::Dump => {
+                            println!("TODO produce a core dump");
+                            return PollResult::ZombifyMyself { exit_code: Signal::Low(signal).make_exit_code() }
+                        },
                         SignalDefaultAction::Continue => unimplemented!(),
                         SignalDefaultAction::Stop => unimplemented!(),
                         SignalDefaultAction::Nothing => {},
