@@ -144,34 +144,33 @@ static void test_threads(void)
 	}
 }
 
-// static volatile int sig_test_ok = 0;
+static volatile int sig_test_ok = 0;
 
-// static void signal_handler(int sig)
-// {
-// 	(void)sig;
-// 	/* isalnum is not guaranteed async-signal-safe by the standard,
-// 	   but glibc implements it as a table lookup; verify it works. */
-// 	if (isalnum('a') && isalnum('Z') && isalnum('0') &&
-// 	    !isalnum(' ') && !isalnum(0) && !isalnum(EOF))
-// 		sig_test_ok = 1;
-// }
+static void signal_handler(int sig)
+{
+	(void)sig;
+	/* isalnum is not guaranteed async-signal-safe by the standard,
+	   but glibc implements it as a table lookup; verify it works. */
+	if (isalnum('a') && isalnum('Z') && isalnum('0') &&
+	    !isalnum(' ') && !isalnum(0) && !isalnum(EOF))
+		sig_test_ok = 1;
+}
 
-// static void test_signal_handler(void)
-// {
-// 	
-// 	sig_test_ok = 0;
-// 	struct sigaction sa;
-// 	memset(&sa, 0, sizeof(sa));
-// 	sa.sa_handler = signal_handler;
-// 	sigemptyset(&sa.sa_mask);
-// 	sa.sa_flags = 0;
-// 	assert(sigaction(SIGUSR1, &sa, NULL) == 0);
-// 	raise(SIGUSR1);
-// 	assert(sig_test_ok == 1);
-// 	/* Restore default disposition */
-// 	sa.sa_handler = SIG_DFL;
-// 	assert(sigaction(SIGUSR1, &sa, NULL) == 0);
-// }
+static void test_signal_handler(void)
+{
+	sig_test_ok = 0;
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = signal_handler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	assert(sigaction(SIGUSR1, &sa, NULL) == 0);
+	raise(SIGUSR1);
+	assert(sig_test_ok == 1);
+	/* Restore default disposition */
+	sa.sa_handler = SIG_DFL;
+	assert(sigaction(SIGUSR1, &sa, NULL) == 0);
+}
 
 void isalnum_libc_test(void)
 {
@@ -185,5 +184,5 @@ void isalnum_libc_test(void)
 	// test_isalnum_l();
 	test_fork();
 	test_threads();
-	// test_signal_handler();
+	test_signal_handler();
 }
