@@ -45,6 +45,7 @@ pub const UINTMAX_MAX: i32 = -1;
 pub const PTRDIFF_MIN: i64 = -9223372036854775808;
 pub const PTRDIFF_MAX: u64 = 9223372036854775807;
 pub const SIZE_MAX: i32 = -1;
+pub const SSIZE_MAX: u64 = 9223372036854775807;
 pub const true_: u32 = 1;
 pub const false_: u32 = 0;
 pub const LIMINE_H: u32 = 1;

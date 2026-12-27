@@ -68,6 +68,32 @@ int memcmp(const void *s1, const void *s2, size_t n) {
     return 0;
 }
 
+void *memchr(const void *s, int c, size_t n) {
+    const uint8_t *p = (const uint8_t *)s;
+    uint8_t value = (uint8_t)c;
+
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] == value) {
+            return (void *)&p[i];
+        }
+    }
+
+    return NULL;
+}
+
+void *memrchr(const void *s, int c, size_t n) {
+    const uint8_t *p = (const uint8_t *)s;
+    uint8_t value = (uint8_t)c;
+
+    for (size_t i = n; i > 0; i--) {
+        if (p[i - 1] == value) {
+            return (void *)&p[i - 1];
+        }
+    }
+
+    return NULL;
+}
+
 size_t strnlen(const char *s, size_t maxlen) {
     size_t result = 0;
     while(*s++) {

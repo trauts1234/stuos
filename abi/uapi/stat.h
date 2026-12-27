@@ -32,11 +32,6 @@
 #define S_IWOTH 02
 #define S_IXOTH 01
 
-#define S_ISCHR(m)   (((m) & S_IFMT) == S_IFCHR)
-#define S_ISDIR(m)   (((m) & S_IFMT) == S_IFDIR)
-#define S_ISBLK(m)   (((m) & S_IFMT) == S_IFBLK)
-#define S_ISREG(m)   (((m) & S_IFMT) == S_IFREG)
-
 //TODO commented values, and how should stat work
 struct stat {
     // dev_t     st_dev;     /* ID of device containing file */

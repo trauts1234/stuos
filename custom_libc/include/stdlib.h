@@ -29,6 +29,7 @@ long int labs(long int j);
 long long int llabs(long long int j);
 
 void qsort(void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));
+void *bsearch(const void *key, const void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));
 
 char *getenv(const char *name);
 

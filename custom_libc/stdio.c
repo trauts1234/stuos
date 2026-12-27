@@ -218,3 +218,53 @@ int puts(const char *s) {
     int ans = printf("%s\n", s);
     return ans<0 ? -1 : 0;
 }
+
+ssize_t getline(char **lineptr, size_t *n, FILE *stream){
+    return getdelim(lineptr, n, '\n', stream);
+}
+
+ssize_t getdelim(char **lineptr, size_t *n, int delim, FILE *stream) {
+    if(lineptr == NULL || n == NULL || stream == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    size_t capacity = *n;
+    if(*lineptr == NULL || capacity == 0) {
+        capacity = 120;
+        char *new_lineptr = realloc(*lineptr, capacity);
+        if(new_lineptr == NULL) {
+            return -1;
+        }
+        *lineptr = new_lineptr;
+        *n = capacity;
+    }
+
+    size_t length = 0;
+    int next;
+    while(1) {
+        if(length + 1 >= capacity) {
+            capacity *= 2;
+            char *new_lineptr = realloc(*lineptr, capacity);
+            if(new_lineptr == NULL) {
+                return -1;
+            }
+            *lineptr = new_lineptr;
+            *n = capacity;
+        }
+
+        next = fgetc(stream);
+        if(next == EOF) {
+            break;
+        }
+
+        (*lineptr)[length++] = next;
+        if(next == delim) {
+            break;
+        }
+    }
+
+    (*lineptr)[length] = '\0';
+    errno = 0;
+    return length ? length : -1;//return -1 if I got nothing???
+}

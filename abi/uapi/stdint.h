@@ -118,6 +118,7 @@ typedef unsigned long long uintmax_t;
 #define PTRDIFF_MAX      INTPTR_MAX
 
 #define SIZE_MAX         UINTPTR_MAX
+#define SSIZE_MAX INTPTR_MAX
 
 /*
 #define INT8_C(val)      (val)
