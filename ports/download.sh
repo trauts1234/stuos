@@ -13,6 +13,8 @@ git clone https://github.com/Tiny-C-Compiler/tinycc-mirror-repository.git ./tcc
 # all: # scripts/make
 # make as many tools by adding -k eep going on the next line
 # +@$(SMAKE) -k $(BIN)
+# add to the clean command (bug in suckless?)
+# rm -f $(LIBUTILOBJ) $(LIBUTFOBJ)
 git clone git://git.suckless.org/sbase
 
 #build tcc since I will soon use ./tcc to build a native compiler

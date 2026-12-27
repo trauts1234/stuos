@@ -89,6 +89,7 @@ int dup(int fildes) {
 }
 
 ssize_t read(int fd, void *buf, size_t count) {
+    if(count == 0) return 0;//special case
     size_t num_bytes_actually_read = 0;
     struct ReadFDData data = {
         .file_descriptor_number = fd,
@@ -102,6 +103,7 @@ ssize_t read(int fd, void *buf, size_t count) {
     return num_bytes_actually_read;
 }
 ssize_t write(int fd, const void *buf, size_t count) {
+    if(count == 0) return 0;//special case
     struct WriteFDData data = {.file_descriptor_number=fd, .buffer=buf, .num_bytes=count};
     do_syscall(&data, WRITE_FD_SYSCALL);
     return data.num_bytes_actually_written;

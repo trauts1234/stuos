@@ -8,9 +8,18 @@
 #include "fcntl.h"
 #include "unistd.h"
 
-static FILE _stdin = {.file_descriptor_number = 0};
-static FILE _stdout = {.file_descriptor_number = 1};
-static FILE _stderr = {.file_descriptor_number = 2};
+static FILE _stdin = {
+    .file_descriptor_number = 0,
+    .buffer = EOF
+};
+static FILE _stdout = {
+    .file_descriptor_number = 1,
+    .buffer = EOF
+};
+static FILE _stderr = {
+    .file_descriptor_number = 2,
+    .buffer = EOF
+};
 
 FILE* stdin = &_stdin;
 FILE* stdout = &_stdout;
@@ -51,7 +60,8 @@ FILE *fopen(const char *pathname, const char *mode) {
 
     FILE* output = malloc(sizeof(FILE));
     *output = (FILE) {
-        .file_descriptor_number = fd
+        .file_descriptor_number = fd,
+        .buffer = EOF,
     };
     return output;
 }
@@ -68,6 +78,7 @@ int fclose(FILE *stream) {
 }
 
 int fseek(FILE *stream, long offset, int whence) {
+    stream->buffer = EOF;
     return lseek(stream->file_descriptor_number, offset, whence);
 }
 
@@ -160,7 +171,7 @@ char *fgets(char *s, int size, FILE *stream) {
         *curr++ = next;
     }
     
-    curr[1] = 0;//null-terminate string
+    *curr = 0;//null-terminate string
     return s;
 }
 

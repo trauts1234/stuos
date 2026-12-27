@@ -63,7 +63,7 @@ build_binaries() {
     make -C ports/coreutils clean
     make -C ports/coreutils
     make -C ports/sbase clean
-    make -C ports/sbase CC=../../x86_64-tcc || true
+    make -C ports/sbase CC=../../x86_64-tcc CFLAGS=-g || true
     BIN=$(make -s -C ports/sbase --eval='print-%:; @echo $($*)' print-BIN)
     BIN=$(printf 'ports/sbase/%s ' $BIN)
     BIN=${BIN% }

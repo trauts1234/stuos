@@ -215,6 +215,7 @@ impl AliveProcess {
             }
             ThreadState::WaitingRead {fd_num, output_buf, num_bytes, output_num_bytes_ptr} => {
                 //TODO what if someone modifies the fd while I am polling
+                assert!(num_bytes != 0);
                 let fop = self.file_descriptors[fd_num].as_ref().unwrap();
                 let result = fop.read_nonblocking(output_buf, num_bytes);
                 if let Some(bytes_read) = result {
