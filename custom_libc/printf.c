@@ -1489,14 +1489,6 @@ static int vsnprintf_impl(output_gadget_t* output, const char* format, va_list a
 
 /*===========================================================================*/
 
-
-int putc(int c, FILE *stream) {
-  return fputc(c, stream);
-}
-int putchar(int c) {
-  return putc(c, stdout);
-}
-
 static void _internal_putc(char c, void* file) {putc(c, (FILE*)file);}
 int vfprintf(FILE *stream, const char *format, va_list arg) {
   output_gadget_t gadget = function_gadget(_internal_putc, stream);

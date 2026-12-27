@@ -3,6 +3,7 @@
 #include "stdlib.h"
 #include "uapi/stddef.h"
 #include <stddef.h>
+#include <stdint.h>
 #include "string.h"
 
 void *memcpy(void *restrict dest, const void *restrict src, size_t n) {
@@ -67,12 +68,16 @@ int memcmp(const void *s1, const void *s2, size_t n) {
     return 0;
 }
 
-size_t strlen(const char* str) {
+size_t strnlen(const char *s, size_t maxlen) {
     size_t result = 0;
-    while(*str++) {
+    while(*s++) {
         result++;
+        if(result == maxlen) return result;
     }
     return result;
+}
+size_t strlen(const char* str) {
+    return strnlen(str, SIZE_MAX);
 }
 
 int strcmp(const char *str1, const char *str2) {
@@ -181,12 +186,17 @@ size_t strcspn(const char *s, const char *reject) {
     }
 }
 
+char *strndup(const char *s, size_t n) {
+    size_t len = strnlen(s, n);       // scan at most n bytes
+    char *dup = malloc(len + 1);      // +1 for terminator
+    if (dup) {
+        memcpy(dup, s, len);
+        dup[len] = '\0';              // always NUL-terminate
+    }
+    return dup;
+}
 char *strdup(const char *s) {
-    size_t length = strlen(s) + 1;
-
-    char* new = malloc(length);
-    strcpy(new, s);
-    return new;
+    return strndup(s, SIZE_MAX);
 }
 
 static const char * skip_delimiters(const char *p, const char *delimiters)

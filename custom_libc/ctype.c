@@ -41,6 +41,13 @@ int isxdigit(int c) {
     return isdigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
+int toupper(int c) {
+    if(c >= 'a' && c <= 'z') {
+        return c + ('A' - 'a');
+    }
+
+    return c;
+}
 int tolower(int c) {
     unsigned char uc = (unsigned char)c;
 

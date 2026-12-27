@@ -11,6 +11,7 @@
 #include "unistd.h"
 #include "fcntl.h"
 #include <assert.h>
+#include <stdarg.h>
 #include <string.h>
 
 char **environ = {NULL};
@@ -221,6 +222,30 @@ int execvp(const char *file, char *const argv[]) {
         p = end + 1;
     }
 }
+int execlp(const char *file, const char *arg, ...) {
+    va_list ap;
+    size_t argc = 1;
+
+    va_start(ap, arg);
+    while (va_arg(ap, const char *) != NULL) {
+        argc++;
+    }
+    va_end(ap);
+
+    char **argv = malloc((argc + 1) * sizeof(*argv));
+    assert(argv);
+
+    va_start(ap, arg);
+    argv[0] = (char *)arg;
+    for (size_t i = 1; i < argc + 1; i++) {
+        argv[i] = (char *)va_arg(ap, const char *);
+    }
+    va_end(ap);
+
+    execvp(file, argv);
+    free(argv);
+    return -1;
+}
 
 int isatty(int fd) {
     struct IsattyData data = {
@@ -268,6 +293,9 @@ unsigned int sleep(unsigned int seconds) {
 void _exit(int status) {
     //_exit is supposed to die more violently than exit. oh well.
     exit(status);
+}
+void _Exit(int status) {
+    _exit(status);
 }
 
 void *sbrk(intptr_t increment) {

@@ -2,6 +2,7 @@
 #include "uapi/errno.h"
 #include "uapi/syscalls.h"
 #include "stdlib.h"
+#include <assert.h>
 #include <errno.h>
 #include <string.h>
 #include "fcntl.h"
@@ -72,13 +73,25 @@ int fseek(FILE *stream, long offset, int whence) {
 
 size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
     size_t num_bytes = size * nmemb;
-    ssize_t result = read(stream->file_descriptor_number, ptr, num_bytes);
-    if(result == 0) stream->feof_value = 1;
+    assert(num_bytes != 0);
 
+    //check buffer, read, then prepend buffer
+    bool buffered_bytes = (stream->buffer != EOF);
+    ssize_t result = read(
+        stream->file_descriptor_number,
+        buffered_bytes ? ptr+1 : ptr,
+        buffered_bytes ? num_bytes-1 : num_bytes
+    );
     if(result < 0) {
         perror("fread got an error when trying to read");
         abort();//TODO set ferr and return 0?????
     }
+    if(buffered_bytes) {
+        // prepend the buffer, clear the buffer, and add one to the number of bytes written (should be ok if result==0 beforehand right?)
+        *(char*)ptr = stream->buffer;
+        stream->buffer = EOF;
+        result++;
+    };
 
     if(result == 0) {
         stream->feof_value = 1;
@@ -151,6 +164,13 @@ char *fgets(char *s, int size, FILE *stream) {
     return s;
 }
 
+int ungetc(int c, FILE *stream) {
+    assert(c != EOF);
+    assert(stream->buffer == EOF);//todo return error
+    stream->buffer = c;
+    return c;
+}
+
 int fflush (FILE *) {return 0;}//no buffering, so no need to flush
 
 int feof(FILE *stream) {return stream->feof_value;}
@@ -168,9 +188,15 @@ void perror(const char *s) {
 
 int fputc(int c, FILE *stream) {
     uint8_t arr[1] = {c};
-    struct WriteFDData data = {.file_descriptor_number=stream->file_descriptor_number, .buffer=arr, .num_bytes=1ull};
-    do_syscall(&data, WRITE_FD_SYSCALL);
+    size_t ans = fwrite(arr, 1, 1, stream);
+    if(ans == 0) return EOF;
     return c;
+}
+int putc(int c, FILE *stream) {
+    return fputc(c, stream);
+}
+int putchar(int c) {
+    return putc(c, stdout);
 }
 
 int getc(FILE *stream) {
@@ -178,7 +204,6 @@ int getc(FILE *stream) {
 }
 
 int puts(const char *s) {
-    struct WriteFDData data = {.file_descriptor_number=stdout->file_descriptor_number, .buffer=s, .num_bytes=1};
-    do_syscall(&data, WRITE_FD_SYSCALL);
-    return 1;
+    int ans = printf("%s\n", s);
+    return ans<0 ? -1 : 0;
 }

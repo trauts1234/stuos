@@ -62,6 +62,13 @@ build_binaries() {
     make -C ports/fuzzing
     make -C ports/coreutils clean
     make -C ports/coreutils
+    make -C ports/sbase clean
+    make -C ports/sbase CC=../../x86_64-tcc || true
+    BIN=$(make -s -C ports/sbase --eval='print-%:; @echo $($*)' print-BIN)
+    BIN=$(printf 'ports/sbase/%s ' $BIN)
+    BIN=${BIN% }
+    echo "made $(ls $BIN 2>/dev/null | wc -l) of $(echo $BIN | wc -w) coreutils"
+    cp $BIN ${OUTPUT_SYSROOT}/bin/ 2>/dev/null || true
     # make -C ports/micropython/ports/minimal
     # cp ports/micropython/ports/minimal/build/firmware.elf "${OUTPUT_SYSROOT}/python"
 }

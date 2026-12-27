@@ -9,6 +9,10 @@ git clone https://github.com/sabotage-linux/netbsd-curses.git ./curses
 git clone https://github.com/Tiny-C-Compiler/tinycc-mirror-repository.git ./tcc
 
 #TODO apt install bison in the readme?
+# prevent make from being compiled by changing the all target
+# all: # scripts/make
+# make as many tools by adding -k eep going on the next line
+# +@$(SMAKE) -k $(BIN)
 git clone git://git.suckless.org/sbase
 
 #build tcc since I will soon use ./tcc to build a native compiler

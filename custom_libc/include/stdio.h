@@ -8,6 +8,9 @@
 
 typedef struct {
     int file_descriptor_number;
+    //EOF for null
+    //yes, it's a one byte buffer
+    int buffer;
     int feof_value;
     int ferror_value;
 } FILE;
@@ -42,6 +45,7 @@ int fputc(int c, FILE *stream);
 int putc(int c, FILE *stream);
 int putchar(int c);
 int puts(const char *s);
+int ungetc(int c, FILE *stream);
 
 FILE   *fopen(const char *pathname, const char *mode);
 int     fclose(FILE *stream);

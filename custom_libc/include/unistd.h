@@ -42,6 +42,7 @@ int chdir(const char *path);
 int execve(const char *filename, char *const argv[], char *const envp[]);
 int execv(const char *path, char *const argv[]);
 int execvp(const char *file, char *const argv[]);
+int execlp(const char *file, const char *arg, ...);
 
 int isatty(int fd);
 
@@ -50,7 +51,10 @@ int pipe(int pipefd[2]);
 unsigned int sleep(unsigned int seconds);
 int usleep(useconds_t usec);
 
+__attribute__((noreturn)) 
 void _exit(int status);
+__attribute__((noreturn)) 
+void _Exit(int status);
 
 void *sbrk(intptr_t increment);
 
