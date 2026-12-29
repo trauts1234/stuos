@@ -11,7 +11,7 @@ echo "1. set up the environment, for example creating an unnamed pipe before a t
 echo "2. run ${FUNC}"
 echo "3. check that the state is as expected, including using assert() to ensure that outputs, return values, flags, and functionality are correct"
 echo "4. reset the environment, for example calling close() on a file that was opened"
-echo "ensure that all niche cases are checked, not just typical use of ${FUNC}. This could include passing 0, NULL, maximum and minimum values, calling from a forked program, different thread, or signal handler"
+echo "ensure that all niche cases are checked, not just typical use of ${FUNC}. This could(but doesn't have to) include passing 0, NULL, maximum and minimum values, calling from a forked program, different thread, signal handler, causing race conditions, or abusing shared state that libc must implement"
 echo "example test code from a previous strtoul test: \n\tcurr = "\\t020000000000000000000000000000000000000000000000000000000000000000000000";\n\tassert(strtoul(curr, &endptr, 0) == ULONG_MAX);\n\tassert(endptr == curr + 73);\n\tassert(errno == ERANGE);"
 echo "manpage for ${FUNC} for reference:"
 man 3 $FUNC | cat

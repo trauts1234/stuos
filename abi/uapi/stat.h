@@ -37,6 +37,8 @@
 #define S_ISBLK(m)   (((m) & S_IFMT) == S_IFBLK)
 #define S_ISREG(m)   (((m) & S_IFMT) == S_IFREG)
 #define S_ISLNK(m)   (0)
+#define S_ISSOCK(m)  (0)
+#define S_ISFIFO(m)  (0)
 
 //TODO commented values, and how should stat work
 struct stat {
