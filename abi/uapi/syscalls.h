@@ -135,9 +135,12 @@ struct PipeData {
     int fd_b;
 };
 
-static const uint64_t STAT_SYSCALL = 28;
-struct StatData {
+static const uint64_t FSTATAT_SYSCALL = 28;
+struct FStatAtData {
     struct stat result;
+    //if path is relative, it is relative to this open directory
+    //AT_FDCWD makes it relative to the cwd
+    int dirfd;
     const char *path;
 };
 

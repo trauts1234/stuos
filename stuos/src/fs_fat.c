@@ -187,7 +187,7 @@ static uint64_t make_inode(uint16_t parent_cluster_number, uint16_t parent_diren
 struct Fat16Volume {
     //Which underlying block device am I mounting
     // because: I need to know where to write and read data from
-    struct VNode block_device;
+    struct File *block_device;
     //the sector number of the first file allocation table
     // because: I need to read the FAT, or skip past it to find the root directory
     uint16_t fats_start_sector;
@@ -230,13 +230,13 @@ static bool is_end_of_ll_num(uint16_t n) {
 static uint16_t read_fat(struct Fat16Volume *vol, uint16_t cluster_number) {
     if(is_invalid_cluster_num(cluster_number)) HCF
     uint16_t fat_data = 0;
-    c_read_file(&vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &fat_data, 2);
+    c_read_file(vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &fat_data, 2);
     return fat_data;
 }
 //Write a file allocation table entry
 static void write_fat(struct Fat16Volume *vol, uint16_t cluster_number, uint16_t value) {
     if(is_invalid_cluster_num(cluster_number)) HCF
-    c_write_file(&vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &value, 2);
+    c_write_file(vol->block_device, vol->fats_start_sector*vol->bytes_per_sector + 2*cluster_number, &value, 2);
 }
 
 static uint16_t find_free_cluster_number(struct Fat16Volume *vol) {
@@ -259,7 +259,7 @@ static void write_to_root_dir(struct Fat16Volume *vol, uint64_t requested_offset
     //write must be in range
     if(requested_offset + num_bytes >= vol->number_of_sectors_root_directory*vol->bytes_per_sector) HCF
 
-    c_write_file(&vol->block_device, root_dir_start_byte + requested_offset, input_buf, num_bytes);
+    c_write_file(vol->block_device, root_dir_start_byte + requested_offset, input_buf, num_bytes);
 }
 
 // write to a file or directory
@@ -288,7 +288,7 @@ static void write_to_cluster_chain(struct Fat16Volume *vol, uint16_t cluster_num
             uint64_t num_bytes_to_read = num_bytes;
             if(num_bytes_to_read > available_bytes_in_cluster) num_bytes_to_read = available_bytes_in_cluster;
 
-            c_write_file(&vol->block_device, src_addr, input_buf, num_bytes_to_read);
+            c_write_file(vol->block_device, src_addr, input_buf, num_bytes_to_read);
             input_buf += num_bytes_to_read;
             num_bytes -= num_bytes_to_read;
         }
@@ -317,7 +317,7 @@ static void read_from_root_dir(struct Fat16Volume *vol, uint64_t requested_offse
     //read must be in range
     if(requested_offset + num_bytes >= vol->number_of_sectors_root_directory*vol->bytes_per_sector) HCF
 
-    c_read_file(&vol->block_device, root_dir_start_byte + requested_offset, output_buf, num_bytes);
+    c_read_file(vol->block_device, root_dir_start_byte + requested_offset, output_buf, num_bytes);
 }
 
 // offset, num_bytes, and cluster_number must be sanitised first, as this will crash or cause UB on reading past the end of file
@@ -348,7 +348,7 @@ static void read_from_cluster_chain(struct Fat16Volume *vol, uint16_t cluster_nu
             uint64_t num_bytes_to_read = num_bytes;
             if(num_bytes_to_read > available_bytes_in_cluster) num_bytes_to_read = available_bytes_in_cluster;
             
-            c_read_file(&vol->block_device, src_addr, output_buf, num_bytes_to_read);
+            c_read_file(vol->block_device, src_addr, output_buf, num_bytes_to_read);
             output_buf += num_bytes_to_read;
             num_bytes -= num_bytes_to_read;
         }
@@ -735,9 +735,11 @@ void fat_ftruncate(struct VNodeData inode_num, size_t len) {
 }
 
 //returns the vnode data that needs function pointers attaching and will constitute the root directory
-struct VNodeData add_fat16_mount(struct VNode block_device) {
+//
+//the struct File must be rust-allocated
+struct VNodeData add_fat16_mount(struct File *block_device) {
     struct Fat16Header hdr;
-    c_read_file(&block_device, 0, &hdr, sizeof(struct Fat16Header));
+    c_read_file(block_device, 0, &hdr, sizeof(struct Fat16Header));
 
     if(hdr.reserved_sectors < 1) HCF
     if(hdr.number_of_root_directory_entries < 1) HCF

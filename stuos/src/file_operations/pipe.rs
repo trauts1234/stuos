@@ -75,6 +75,10 @@ impl FileOperations for PipeReadEnd {
     fn isatty(&self) -> bool {
         false
     }
+    
+    fn get_path_to_underlying(&self) -> Option<crate::kern_std::path::Path> {
+        None
+    }
 }
 
 impl Drop for PipeReadEnd {
@@ -109,6 +113,10 @@ impl FileOperations for PipeWriteEnd {
 
     fn isatty(&self) -> bool {
         false
+    }
+    
+    fn get_path_to_underlying(&self) -> Option<crate::kern_std::path::Path> {
+        None
     }
 }
 

@@ -1,4 +1,5 @@
 #include "sys/stat.h"
+#include "uapi/fcntl.h"
 #include "uapi/syscalls.h"
 
 //TODO:
@@ -11,14 +12,20 @@ mode_t umask(mode_t mask) {
 }
 
 int stat(const char *path, struct stat *buf) {
-    struct StatData data = {
-        .path = path
-    };
-    do_syscall(&data, STAT_SYSCALL);
-    *buf = data.result;
-    return 0;
+    return fstatat(AT_FDCWD, path, buf, 0);
 }
 int lstat(const char *path, struct stat *buf) {
     //if symlink, stat the link, not the file being linked to
-    return stat(path, buf);
+    return fstatat(AT_FDCWD, path, buf, AT_SYMLINK_NOFOLLOW);
+}
+
+int fstatat(int dirfd, const char *pathname, struct stat *buf, int flags) {
+    //todo handle flags
+    struct FStatAtData data = {
+        .dirfd = dirfd,
+        .path = pathname,
+    };
+    do_syscall(&data, FSTATAT_SYSCALL);
+    *buf = data.result;
+    return 0;
 }

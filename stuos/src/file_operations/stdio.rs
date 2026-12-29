@@ -30,4 +30,8 @@ impl FileOperations for Stdio {
     fn isatty(&self) -> bool {
         true
     }
+    
+    fn get_path_to_underlying(&self) -> Option<crate::kern_std::path::Path> {
+        None
+    }
 }

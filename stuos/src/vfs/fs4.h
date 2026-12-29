@@ -17,15 +17,17 @@ struct VNode {
     const struct VNodeOps *operations;
 };
 
+struct File {};
+
 ssize_t c_read_file(
-    const struct VNode *vnode,
+    const struct File *vnode,
     off_t offset,
     void *output_buf,
     size_t num_bytes
 );
 
 size_t c_write_file(
-    const struct VNode *vnode,
+    const struct File *vnode,
     off_t offset,
     const void *input_buf,
     size_t num_bytes

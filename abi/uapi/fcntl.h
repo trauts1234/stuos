@@ -12,4 +12,7 @@
 #define O_TRUNC     0b00000100000
 #define O_NONBLOCK	0b00001000000
 
+#define AT_SYMLINK_NOFOLLOW 0b1
+#define AT_FDCWD -100
+
 #endif

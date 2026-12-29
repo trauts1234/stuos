@@ -55,8 +55,7 @@ pub extern "C" fn run_next_task(interrupted_processor_state: *const ProcessorSta
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn replace_current_process(program: LoadedProgram) {
+pub fn replace_current_process(program: LoadedProgram) {
     let mut q = queue();
     q.current_mut().replace(program);
 }

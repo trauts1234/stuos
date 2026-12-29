@@ -11,6 +11,14 @@ pub enum PathErr {
     ContainsEmptySegment,
 }
 
+#[derive(Error, Debug, PartialEq, Eq)]
+pub enum AddSegmentErr {
+    #[error("path contains \0")]
+    ContainsNullByte,
+    #[error("path contains /")]
+    ContainsMultipleSegments,
+}
+
 #[derive(Error, Debug)]
 pub enum ResolutionError {
     #[error("CWD was relative")]
@@ -147,6 +155,21 @@ impl Path {
         .strip_prefix(&parent.data)
         .map(|s| Path::new(s.strip_prefix('/').unwrap_or(s)).unwrap())
         .ok_or(RemovePrefixError::NotRelative)
+    }
+
+    pub fn add_segment<'a, T: Into<&'a str>>(self, new_segment: T) -> Result<Self, AddSegmentErr> {
+        let new_segment = new_segment.into();
+        if new_segment.contains("\0") {
+            return Err(AddSegmentErr::ContainsNullByte)
+        }
+        if new_segment.contains("\\") {
+            return Err(AddSegmentErr::ContainsMultipleSegments)
+        }
+        Ok(Self {
+            data: self.data + new_segment,
+            is_absolute: self.is_absolute,//if a path was absolute, adding a segment and it will remain so
+            is_resolved: self.is_resolved && new_segment != ".." && new_segment != ".", //is only resolved if it was and the new component isn't a special . or ..
+        })
     }
 }
 

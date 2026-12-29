@@ -1,6 +1,6 @@
 use core::{ffi::CStr, ptr::{self, write_volatile}};
 use alloc::{ffi::CString, rc::Rc, string::ToString, vec::Vec};
-use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, SIGRETURN_SYSCALL, STAT_SYSCALL, SbrkData, SigActionData, SigMaskData, StatData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction, c_set_to_set, set_to_c_set}, threads::{CancelledThread, ChildType, ProcessorState, ThreadState, ThreadTemplate}, vfs::fs4::{OpenOptions, vfs_get}};
+use crate::{apic::get_uptime_ms, elf::instantiate_ELF, file_operations::{file_operations::Whence, pipe::make_pipe}, kern_std::{path::Path, string::strcpy}, println, processes::{ForkedProgram, ZombieProcess}, rs_uapi::{errno::EBADF, limits::OPEN_MAX, syscalls::{AT_FDCWD, CHDIR_SYSCALL, CLOSE_FD_SYSCALL, ChdirData, CloseFDData, DUPFD_SYSCALL, DupFdData, EXECVE_SYSCALL, EXIT_SYSCALL, ExecveData, ExitSyscallData, FORK_SYSCALL, FSTATAT_SYSCALL, FStatAtData, ForkData, GET_CWD_SYSCALL, GET_PGRP_SYSCALL, GET_PID_SYSCALL, GET_UPTIME_MS_SYSCALL, GetCwdData, GetPgrpData, GetPidData, GetUptimeMsData, ISATTY_SYSCALL, IsattyData, KILL_SYSCALL, KillData, LSEEK_FD_SYSCALL, LseekFDData, OPEN_FILE_SYSCALL, OpenFileData, PIPE_SYSCALL, PTHREAD_CREATE_SYSCALL, PTHREAD_EXIT_SYSCALL, PTHREAD_JOIN_SYSCALL, PThreadCreateData, PThreadExitData, PThreadJoinData, PipeData, READ_FD_SYSCALL, ReadFDData, SBRK_SYSCALL, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SIGACTION_SYSCALL, SIGMASK_SYSCALL, SIGRETURN_SYSCALL, SbrkData, SigActionData, SigMaskData, TCGETATTR_SYSCALL, WAIT_SYSCALL, WRITE_FD_SYSCALL, WaitData, WriteFDData, YIELD_SYSCALL}}, scheduling::{queue, replace_current_process, run_next_task}, signals::{LowSignal, Signal, SignalAction, c_set_to_set, set_to_c_set}, threads::{CancelledThread, ChildType, ProcessorState, ThreadState, ThreadTemplate}, vfs::fs4::{OpenOptions, vfs_get}};
 
 const DEBUG_SYSCALLS: bool = false;
 
@@ -39,7 +39,7 @@ extern "C" fn process_syscall(data: *mut (), syscall_number: u64, processor_stat
         WAIT_SYSCALL => run_rs_with_processor_state(syscall_wait, data, processor_state),
         ISATTY_SYSCALL => run_rs(syscall_isatty, data),
         PIPE_SYSCALL => run_rs(syscall_pipe, data),
-        STAT_SYSCALL => run_rs(syscall_stat, data),
+        FSTATAT_SYSCALL => run_rs(syscall_fstatat, data),
         SIGMASK_SYSCALL => run_rs(syscall_sigmask, data),
         SIGACTION_SYSCALL => run_rs(syscall_sigaction, data),
         KILL_SYSCALL => run_rs_with_processor_state(syscall_kill, data, processor_state),
@@ -100,7 +100,7 @@ fn syscall_execve(data: ExecveData) -> ExecveData {
     argv_ptrs.push(ptr::null_mut());
     envp_ptrs.push(ptr::null_mut());
 
-    let loaded = unsafe {instantiate_ELF(to_execute, argv_ptrs.as_ptr(), envp_ptrs.as_ptr())};
+    let loaded = unsafe {instantiate_ELF(&to_execute, argv_ptrs.as_ptr(), envp_ptrs.as_ptr())};
     replace_current_process(loaded);
     run_next_task(ptr::null())
 }
@@ -133,8 +133,8 @@ fn syscall_open_file(mut data: OpenFileData) -> OpenFileData {
     let cwd = q.current().get_cwd();
     let path = Path::new(path).unwrap();
     let open_flags = OpenOptions::from(data.open_flags);
-    let vnode = vfs_get(cwd, path, open_flags).unwrap();
-    let file = vnode.operations.open.unwrap()(vnode);
+    let file = vfs_get(cwd, path, open_flags).unwrap();
+    let file = file.vnode.operations.open.unwrap()(file);
     let (fd_number, free_fd) = q.current_mut().find_free_fd(0).unwrap();
     *free_fd = Some(file.into());
     data.output_file_descriptor_number = fd_number.try_into().unwrap();
@@ -300,19 +300,26 @@ fn syscall_pipe(_: PipeData) -> PipeData {
     }
 }
 
-fn syscall_stat(mut data: StatData) -> StatData {
+fn syscall_fstatat(mut data: FStatAtData) -> FStatAtData {
     let path = unsafe {CStr::from_ptr(data.path).to_str().unwrap()};
     let path = Path::new(path).unwrap();
-    if DEBUG_SYSCALLS {println!("syscall stat on {:?}", path);}
+    if DEBUG_SYSCALLS {println!("syscall fstatat on {:?} with dirfd as {}", path, data.dirfd);}
     let q = queue();
-    let cwd = q.current().get_cwd();
-    let x = vfs_get(cwd, path, OpenOptions {
+    let curr = q.current();
+    let relative_to =
+        if data.dirfd == AT_FDCWD {
+            &curr.get_cwd()
+        } else {
+            &curr.file_descriptors[data.dirfd as usize].as_ref().unwrap().get_path_to_underlying().unwrap()
+        };
+
+    let x = vfs_get(relative_to, path, OpenOptions {
         o_creat: false,
         o_directory: false,
         o_trunc: false,
     }).unwrap();
     
-    let stat = unsafe {(x.operations.stat_file.unwrap())(x.id)};
+    let stat = unsafe {(x.vnode.operations.stat_file.unwrap())(x.vnode.id)};
     data.result = stat;
 
     data

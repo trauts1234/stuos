@@ -213,6 +213,9 @@ int putchar(int c) {
 int getc(FILE *stream) {
     return fgetc(stream);
 }
+int getchar() {
+    return getc(stdin);
+}
 
 int puts(const char *s) {
     int ans = printf("%s\n", s);

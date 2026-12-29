@@ -2,7 +2,7 @@ use core::{ffi::c_void, mem};
 
 use alloc::{boxed::Box, vec::Vec};
 
-use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, fs_dev::filesystem::{DEVICES, Device}, rs_uapi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs4::{VNode, VNodeData, VNodeOps}};
+use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, fs_dev::filesystem::{DEVICES, Device}, rs_uapi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs4::{File, VNodeData, VNodeOps}};
 
 const BLOCK_DEVICE_READ_SIZE: u64 = 512;
 
@@ -40,7 +40,7 @@ pub struct Partition {
     pub partition_num: u64,
 }
 
-fn blockdev_open(id: VNode) -> Box<dyn FileOperations> {
+fn blockdev_open(id: File) -> Box<dyn FileOperations> {
     Box::new(OpenFile::new(id, blockdev_read_file, blockdev_write_file))
 }
 

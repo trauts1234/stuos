@@ -68,6 +68,7 @@ int fileno(FILE *stream);
 void perror(const char *s);
 
 int getc(FILE *stream);
+int getchar();
 
 ssize_t getline(char **lineptr, size_t *n, FILE *stream);
 
