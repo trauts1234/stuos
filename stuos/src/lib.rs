@@ -24,3 +24,4 @@ mod init;
 mod fs_fat;
 mod signals;
 mod threads;
+mod fs_stu;
