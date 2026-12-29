@@ -1,6 +1,6 @@
 use core::ffi::c_char;
 
-use crate::{file_operations::file_operations::{FileOperations, Whence}, rs_uapi::syscalls::off_t, tty::{tty_read, tty_write_char}};
+use crate::{file_operations::file_operations::{FileOperations, Whence}, abi::syscalls::off_t, tty::{tty_read, tty_write_char}};
 
 #[derive(Debug)]
 pub struct Stdio {}

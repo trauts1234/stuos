@@ -1,7 +1,7 @@
 use core::ffi::{c_char, c_int};
 use alloc::boxed::Box;
 
-use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, kern_std::path::Path, rs_uapi::syscalls::{dirent, mode_t, off_t, stat}, vfs::{fs4::{File, VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
+use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, kern_std::path::Path, abi::syscalls::{dirent, mode_t, off_t, stat}, vfs::{fs4::{File, VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
 
 unsafe extern "C" {
     #[allow(improper_ctypes)]//block_device is an opaque pointer

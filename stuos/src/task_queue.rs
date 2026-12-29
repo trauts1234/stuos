@@ -2,7 +2,7 @@ use alloc::collections::VecDeque;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 
-use crate::rs_uapi::types::Pid;
+use crate::abi::types::Pid;
 
 //TODO should this be split into InitTask and ChildTask ??
 pub trait InitTaskTemplate<Task> {

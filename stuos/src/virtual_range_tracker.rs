@@ -2,7 +2,7 @@ use core::ffi::c_void;
 
 use alloc::{boxed::Box, collections::BTreeMap};
 
-use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ram_pages, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, rs_uapi::page_size::{LOWER_HALF, PAGE_MASK, PAGE_SIZE}};
+use crate::{memory::{allocate_ram_pages, clone_virtual_addressing, deallocate_ram_pages, generate_clean_virtual_addressing, get_pml4_phys, remove_virtual_addressing, set_pml4_phys}, physical_slab_allocation::ram_size_bytes, abi::page_size::{LOWER_HALF, PAGE_MASK, PAGE_SIZE}};
 
 const STACK_SIZE: usize = PAGE_SIZE * 16;
 

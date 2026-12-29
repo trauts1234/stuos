@@ -2,7 +2,7 @@ use core::{ffi::{CStr, c_char, c_int}, mem::MaybeUninit, ptr};
 use alloc::{boxed::Box, ffi::CString};
 use thiserror::Error;
 
-use crate::{file_operations::file_operations::{FileOperations, Whence}, kern_std::path::{Path, PathErr, ResolutionError}, println, rs_uapi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_RDWR, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::rs_vfs_resolve_mount};
+use crate::{file_operations::file_operations::{FileOperations, Whence}, kern_std::path::{Path, PathErr, ResolutionError}, println, abi::syscalls::{O_CREAT, O_DIRECTORY, O_NONBLOCK, O_RDWR, O_TRUNC, S_IFDIR, S_IFMT, S_IFREG, dirent, mode_t, off_t, stat}, vfs::mounting::rs_vfs_resolve_mount};
 
 const DEBUG_VFS: bool = false;
 

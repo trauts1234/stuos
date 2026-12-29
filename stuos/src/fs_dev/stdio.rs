@@ -1,6 +1,6 @@
 use alloc::boxed::Box;
 
-use crate::{file_operations::{file_operations::FileOperations, stdio::Stdio}, rs_uapi::syscalls::{S_IFCHR, stat}, vfs::fs4::{File, VNodeData, VNodeOps}};
+use crate::{file_operations::{file_operations::FileOperations, stdio::Stdio}, abi::syscalls::{S_IFCHR, stat}, vfs::fs4::{File, VNodeData, VNodeOps}};
 
 pub const TTY_OPERATIONS: VNodeOps = VNodeOps {
     stat_file: Some(tty_stat),

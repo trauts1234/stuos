@@ -1,6 +1,6 @@
 use hashbrown::{HashMap, HashSet};
 use strum::{EnumIter, FromRepr, IntoEnumIterator};
-use crate::rs_uapi::syscalls::{SIGABRT, SIGHUP, SIGINT, SIGKILL, SIGQUIT, SIGSTOP, SIGTERM, SIGUSR1, sigaction, sighandler_t, sigset_t};
+use crate::abi::syscalls::{SIGABRT, SIGHUP, SIGINT, SIGKILL, SIGQUIT, SIGSTOP, SIGTERM, SIGUSR1, sigaction, sighandler_t, sigset_t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalDefaultAction {

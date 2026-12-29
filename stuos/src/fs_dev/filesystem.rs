@@ -3,7 +3,7 @@ use core::{ffi::c_void, iter, str::FromStr, sync::atomic::AtomicU64};
 use alloc::{ffi::CString, format, string::String, vec::Vec};
 use spin::Mutex;
 
-use crate::{fs_dev::{block_devices::{BLOCK_OPERATIONS, BlockRead, BlockWrite, Partition, read_mbr}, stdio::TTY_OPERATIONS}, kern_std::path::Path, rs_uapi::syscalls::{DT_BLK, dirent}, vfs::{fs4::{VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
+use crate::{fs_dev::{block_devices::{BLOCK_OPERATIONS, BlockRead, BlockWrite, Partition, read_mbr}, stdio::TTY_OPERATIONS}, kern_std::path::Path, abi::syscalls::{DT_BLK, dirent}, vfs::{fs4::{VNode, VNodeData, VNodeOps}, mounting::rs_vfs_add_mount}};
 
 const DEV_ROOT_DIR_INODE: u64 = u64::MAX;
 

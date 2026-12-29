@@ -2,7 +2,7 @@ use core::{ffi::c_void, mem};
 
 use alloc::{boxed::Box, vec::Vec};
 
-use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, fs_dev::filesystem::{DEVICES, Device}, rs_uapi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs4::{File, VNodeData, VNodeOps}};
+use crate::{file_operations::{file::OpenFile, file_operations::FileOperations}, fs_dev::filesystem::{DEVICES, Device}, abi::syscalls::{S_IFBLK, off_t, stat}, vfs::fs4::{File, VNodeData, VNodeOps}};
 
 const BLOCK_DEVICE_READ_SIZE: u64 = 512;
 

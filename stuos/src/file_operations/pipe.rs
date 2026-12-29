@@ -68,7 +68,7 @@ impl FileOperations for PipeReadEnd {
         panic!("tried to write into the read end of a pipe")
     }
 
-    fn lseek(&self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
+    fn lseek(&self, offset: crate::abi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::abi::syscalls::off_t {
         panic!("tried to lseek on a pipe")
     }
 
@@ -107,7 +107,7 @@ impl FileOperations for PipeWriteEnd {
         num_bytes
     }
 
-    fn lseek(&self, offset: crate::rs_uapi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::rs_uapi::syscalls::off_t {
+    fn lseek(&self, offset: crate::abi::syscalls::off_t, whence: super::file_operations::Whence) -> crate::abi::syscalls::off_t {
         panic!("tried to lseek on a pipe")
     }
 

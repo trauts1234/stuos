@@ -2,7 +2,7 @@ use core::ptr;
 
 use spin::Mutex;
 
-use crate::{limine::limine_framebuffer_request, limine_settings::LIMINE_API_REVISION, rs_uapi::syscalls::termios};
+use crate::{limine::limine_framebuffer_request, limine_settings::LIMINE_API_REVISION, abi::syscalls::termios};
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]

@@ -1,9 +1,9 @@
 #![no_std]
 
 extern crate alloc;
+pub use abi;
 
 mod scheduling;
-pub mod rs_uapi;
 pub mod processes;
 mod syscall_handlers;
 #[allow(dead_code, nonstandard_style)]

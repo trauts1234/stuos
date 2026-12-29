@@ -2,7 +2,7 @@ use core::ffi::c_void;
 use alloc::{vec, vec::Vec};
 use hashbrown::HashSet;
 
-use crate::{rs_uapi::types::Pid, signals::LowSignal, task_queue::{ChildTaskTemplate, InitTaskTemplate}};
+use crate::{abi::types::Pid, signals::LowSignal, task_queue::{ChildTaskTemplate, InitTaskTemplate}};
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
