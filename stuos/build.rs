@@ -3,7 +3,6 @@
 fn main() {
 
     //src conversion
-
     for x in ["memory", "limine", "limine_settings"] {
         bindgen::Builder::default()
         .use_core()

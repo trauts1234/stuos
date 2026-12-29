@@ -1,6 +1,8 @@
 use core::{ffi::c_void, fmt::Debug};
 
-use crate::{kern_std::path::Path, rs_uapi::syscalls::off_t};
+use abi::syscalls::off_t;
+
+use crate::{kern_std::path::Path};
 
 pub enum Whence {
     SeekSet,

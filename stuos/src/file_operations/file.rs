@@ -1,6 +1,8 @@
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use crate::{file_operations::file_operations::{FileOperations, Whence}, rs_uapi::syscalls::off_t, vfs::fs4::{File, ReadFile, WriteFile}};
+use abi::syscalls::off_t;
+
+use crate::{file_operations::file_operations::{FileOperations, Whence}, vfs::fs4::{File, ReadFile, WriteFile}};
 
 
 #[derive(Debug)]

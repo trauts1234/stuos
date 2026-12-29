@@ -1,22 +1,12 @@
 use crate::{
     file_operations::file_operations::FileOperations, kern_std::path::Path, println, rs_uapi::{
         limits::OPEN_MAX,
-        syscalls::{rlim_t, rlimit},
         types::Pid,
     }, signals::{DEFAULT_ACTIONS, HighSignal, PerProcessSignals, Signal, SignalDefaultAction}, task_queue::{ChildTaskTemplate, InitTaskTemplate, TaskQueue}, threads::{CancelledThread, ExecutionContext, ProcessorState, Thread, ThreadState, ThreadTemplate}, virtual_range_tracker::{LowerHalfMemoryMap, LowerHalfMemoryMapBuilder},
 };
 use alloc::{boxed::Box, rc::Rc};
 use core::fmt::Display;
 use thiserror::Error;
-
-impl Default for rlimit {
-    fn default() -> Self {
-        Self {
-            rlim_cur: rlim_t::MAX,
-            rlim_max: rlim_t::MAX,
-        }
-    }
-}
 
 pub struct ForkedProgram {
     pub file_descriptors: [Option<Rc<dyn FileOperations>>; OPEN_MAX],
