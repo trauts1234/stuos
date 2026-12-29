@@ -251,6 +251,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stufs"
+version = "0.1.0"
+
+[[package]]
 name = "stuos"
 version = "0.1.0"
 dependencies = [
@@ -260,6 +264,7 @@ dependencies = [
  "hashbrown",
  "spin",
  "strum",
+ "stufs",
  "thiserror",
 ]
 
